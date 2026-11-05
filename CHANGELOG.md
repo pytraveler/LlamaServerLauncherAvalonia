@@ -8,6 +8,12 @@ release workflow refuses a tag whose version disagrees with
 screenshots and other per-release extras live in `.github/release-notes/`.
 Nothing is written by hand at tag time.
 
+## v1.9.11 - 2026-11-05
+
+- **Minimized optimizer and benchmark windows can be restored** - clicking "Optimize..." or "Benchmarks" again brings back the existing window, including after the main window has been hidden to the tray. The optimizer keeps its current run and results; the benchmark window keeps selected runs, filters, and the comparison name. A second window is no longer created. Hidden windows also close when the application exits. Fixes [#2](https://github.com/pytraveler/LlamaServerLauncherAvalonia/issues/2).
+
+- **Modal dialogs no longer offer an active minimize button** - this covers model and argument pickers, downloads, scenarios, MCP settings, help, and the other dialogs that block the main window. On Windows, the minimize button may remain visible but disabled beside an available maximize button. The optimizer and benchmark windows can still be minimized.
+
 ## v1.9.10 - 2026-10-29
 
 - **MoE experts get a cache on the card** - with `--n-cpu-moe` the experts of the first layers stay in system memory, and that is where a MoE model that does not fit loses most of its speed. llama.cpp v0.7.0 (b11669) added `--moe-cache-mib`: the experts in use are copied into a cache in VRAM, which by llama.cpp's own figures makes generation up to 2.2x faster. The Generation tab now has a **MoE cache, MiB** field next to **CPU MoE layers**. The VRAM plan shows the cache as a part of its own and never counts more of it than the experts actually left on the CPU, since llama.cpp does not allocate more either; the hints count it in. A dense model will not start with the flag at all - llama-server stops with "MoE cache requires a MoE model" - so for a GGUF without experts the field is greyed out and the flag stays out of the command preview, the exported scripts and the benchmark. A profile started by a scenario or by the on-demand proxy goes through the same check at launch, and the log says the flag was dropped. Builds older than b11669 do not get the flag.

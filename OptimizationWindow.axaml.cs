@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -16,12 +17,29 @@ public partial class OptimizationWindow : Window
 {
     private OptimizationViewModel? _viewModel;
     private Dictionary<string, DialogGeometry>? _dialogGeometryDict;
+    private WindowState _restoreWindowState = WindowState.Normal;
 
     public DialogGeometry? CapturedGeometry { get; private set; }
 
     public OptimizationWindow()
     {
         InitializeComponent();
+    }
+
+    public void RestoreAndActivate(Window owner)
+    {
+        if (WindowState == WindowState.Minimized)
+            WindowState = _restoreWindowState;
+        if (!IsVisible)
+            Show(owner);
+        Activate();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty && WindowState != WindowState.Minimized)
+            _restoreWindowState = WindowState;
     }
 
     public void SetViewModel(OptimizationViewModel vm, Dictionary<string, DialogGeometry>? dialogGeometryDict = null)

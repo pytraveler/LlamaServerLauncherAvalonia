@@ -4,6 +4,8 @@ This window automatically searches for llama.cpp runtime settings that make **yo
 
 You don't need to understand the internals to use it — pick a model, click **Run**, and apply the result. The notes below are for the curious.
 
+If the window is minimized or hidden when the main window goes to the tray, click **Optimize...** in the main window again. This brings back the existing optimizer with its current run and results. Closing the optimizer window stops the run; after closing it, the button opens a new optimizer.
+
 ---
 
 ## What it actually does

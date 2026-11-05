@@ -1034,6 +1034,7 @@ public partial class MainWindow : Window
 
         var dialog = new Window
         {
+            CanMinimize = false,
             Title = loc.HotkeyMapTitle,
             SizeToContent = Avalonia.Controls.SizeToContent.WidthAndHeight,
             CanResize = false,

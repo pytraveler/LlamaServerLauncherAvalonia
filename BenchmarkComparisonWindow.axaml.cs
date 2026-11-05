@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -13,12 +14,29 @@ public partial class BenchmarkComparisonWindow : Window
 {
     private BenchmarkComparisonViewModel? _viewModel;
     private Dictionary<string, DialogGeometry>? _dialogGeometryDict;
+    private WindowState _restoreWindowState = WindowState.Normal;
 
     public DialogGeometry? CapturedGeometry { get; private set; }
 
     public BenchmarkComparisonWindow()
     {
         InitializeComponent();
+    }
+
+    public void RestoreAndActivate(Window owner)
+    {
+        if (WindowState == WindowState.Minimized)
+            WindowState = _restoreWindowState;
+        if (!IsVisible)
+            Show(owner);
+        Activate();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty && WindowState != WindowState.Minimized)
+            _restoreWindowState = WindowState;
     }
 
     public void SetViewModel(BenchmarkComparisonViewModel vm, Dictionary<string, DialogGeometry>? dialogGeometryDict = null)

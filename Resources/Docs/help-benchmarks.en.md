@@ -13,6 +13,8 @@ The **Benchmarks** button only opens the comparison of **already saved** runs. Y
 
 Until you have made a run, the comparison window is empty — that is expected.
 
+If the window is minimized or hidden when the main window goes to the tray, click **Benchmarks** again. This restores the existing window with its selected runs, filters, and comparison name. Click **Refresh** in the comparison window to see newly saved runs.
+
 ## The launch dialog
 
 - **Launch arguments** — the final `llama-server` line for this run. You can edit it here without touching the profile; the toggles below let you switch individual arguments off (right-click removes one).

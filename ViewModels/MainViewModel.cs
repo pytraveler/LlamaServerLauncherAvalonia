@@ -33,6 +33,8 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
     public ConfigurationService ConfigService => _configService;
     public Dictionary<string, DialogGeometry> DialogGeometryDict { get; } = new();
     private readonly LogService _logService;
+    private OptimizationWindow? _optimizationWindow;
+    private BenchmarkComparisonWindow? _benchmarkComparisonWindow;
     private LlamaCppDownloadService _downloadService;
     private readonly DockerCliService _dockerService;
     private readonly AppUpdateService _appUpdateService;
@@ -5715,20 +5717,32 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
 
     public void OpenOptimizer()
     {
+        var owner = MainWindow.Instance!;
+        if (_optimizationWindow != null)
+        {
+            _optimizationWindow.RestoreAndActivate(owner);
+            return;
+        }
+
         var vm = new OptimizationViewModel(
             ModelPath, ExecutablePath, ApplyOptimizationResult, _logService,
             contextSize: ContextSize, cacheTypeK: CacheTypeK, cacheTypeV: CacheTypeV, mmprojPath: MmprojPath);
         var win = new LlamaServerLauncher.OptimizationWindow();
         win.SetViewModel(vm, DialogGeometryDict);
+        EventHandler ownerClosed = (_, _) => win.Close();
+        owner.Closed += ownerClosed;
         win.Closed += async (_, _) =>
         {
+            owner.Closed -= ownerClosed;
+            _optimizationWindow = null;
             if (win.CapturedGeometry != null)
             {
                 DialogGeometryDict["Optimization"] = win.CapturedGeometry;
                 await SaveSettingsAsync();
             }
         };
-        win.Show(MainWindow.Instance!);
+        _optimizationWindow = win;
+        win.Show(owner);
     }
 
     public async Task OpenBenchmarkLaunchDialog()
@@ -5876,6 +5890,13 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
 
     public void OpenBenchmarkComparison()
     {
+        var owner = MainWindow.Instance!;
+        if (_benchmarkComparisonWindow != null)
+        {
+            _benchmarkComparisonWindow.RestoreAndActivate(owner);
+            return;
+        }
+
         var vm = new BenchmarkComparisonViewModel(_benchmarkStorage, _logService);
         var win = new LlamaServerLauncher.BenchmarkComparisonWindow();
         win.SetViewModel(vm, DialogGeometryDict);
@@ -5884,15 +5905,20 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
             win.Close();
             await OpenBenchmarkLaunchDialog();
         };
+        EventHandler ownerClosed = (_, _) => win.Close();
+        owner.Closed += ownerClosed;
         win.Closed += async (_, _) =>
         {
+            owner.Closed -= ownerClosed;
+            _benchmarkComparisonWindow = null;
             if (win.CapturedGeometry != null)
             {
                 DialogGeometryDict["BenchmarkComparison"] = win.CapturedGeometry;
                 await SaveSettingsAsync();
             }
         };
-        win.Show(MainWindow.Instance!);
+        _benchmarkComparisonWindow = win;
+        win.Show(owner);
     }
 
     private bool ApplyOptimizationResult(Models.Optimization.OptimizationResult r)
@@ -7143,6 +7169,7 @@ public void RebuildCustomArgumentsFromToggles()
     {
         var dialog = new Window
         {
+            CanMinimize = false,
             Title = LocalizedStrings.Instance.ErrorTitle,
             Width = 400,
             Height = 150,
@@ -7690,6 +7717,7 @@ public void RebuildCustomArgumentsFromToggles()
     {
         var dialog = new Window
         {
+            CanMinimize = false,
             Title = LocalizedStrings.Instance.WarningTitle,
             Width = 400,
             Height = 150,
@@ -7832,6 +7860,7 @@ public void RebuildCustomArgumentsFromToggles()
     {
         var dialog = new Window
         {
+            CanMinimize = false,
             Title = title,
             Width = 400,
             Height = 180,
@@ -7888,6 +7917,7 @@ public void RebuildCustomArgumentsFromToggles()
     {
         var dialog = new Window
         {
+            CanMinimize = false,
             Title = string.Format(LocalizedStrings.GetString("CloneProfileTitle"), sourceName),
             Width = 400,
             Height = 350,
@@ -8198,6 +8228,7 @@ public void RebuildCustomArgumentsFromToggles()
     {
         var dialog = new Window
         {
+            CanMinimize = false,
             Title = LocalizedStrings.Instance.ConfirmTitle,
             Width = 400,
             Height = 150,
@@ -9029,6 +9060,7 @@ public static class MessageBox
 
         var dialog = new Window
         {
+            CanMinimize = false,
             Title = title,
             SizeToContent = Avalonia.Controls.SizeToContent.WidthAndHeight,
             MinWidth = 360,
