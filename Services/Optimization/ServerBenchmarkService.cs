@@ -16,6 +16,7 @@ public sealed class ServerBenchmarkService : IConfigBenchmarker
     private readonly LogService? _log;
     private readonly string _host;
     private readonly bool _noMmap;
+    private readonly HashSet<string>? _supportedFlags;
     private readonly int _healthTimeoutSeconds;
 
     public ServerBenchmarkService(
@@ -24,13 +25,15 @@ public sealed class ServerBenchmarkService : IConfigBenchmarker
         LogService? log = null,
         string host = ServerArgvBuilder.DefaultHost,
         bool noMmap = false,
-        int healthTimeoutSeconds = OptimizationConstants.ServerHealthTimeoutSeconds)
+        int healthTimeoutSeconds = OptimizationConstants.ServerHealthTimeoutSeconds,
+        HashSet<string>? supportedFlags = null)
     {
         _serverExePath = serverExePath;
         _http = http ?? new HttpBenchmarkService(log: log);
         _log = log;
         _host = host;
         _noMmap = noMmap;
+        _supportedFlags = supportedFlags;
         _healthTimeoutSeconds = healthTimeoutSeconds;
     }
 
@@ -38,16 +41,14 @@ public sealed class ServerBenchmarkService : IConfigBenchmarker
 
     public string Describe(BenchArgs args)
     {
-        var argv = ServerArgvBuilder.Build(args, port: 0, host: _host);
-        if (_noMmap) argv.Add("--no-mmap");
+        var argv = ServerArgvBuilder.Build(args, 0, _host, _noMmap, _supportedFlags);
         return $"{_serverExePath} {string.Join(' ', argv)}";
     }
 
     public async Task<BenchmarkResult> RunBenchAsync(BenchArgs args, int timeoutSeconds, CancellationToken ct)
     {
         int port = ServerArgvBuilder.FindFreePort();
-        var argv = ServerArgvBuilder.Build(args, port, _host);
-        if (_noMmap) argv.Add("--no-mmap");
+        var argv = ServerArgvBuilder.Build(args, port, _host, _noMmap, _supportedFlags);
         string baseUrl = ServerArgvBuilder.BaseUrl(port, _host);
 
         var psi = new ProcessStartInfo

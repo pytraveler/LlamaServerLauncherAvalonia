@@ -38,14 +38,11 @@ public static class CudaRuntimeAssetTests
     {
         h.Section("cudart asset matching");
 
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-        {
-            h.Check("cudart matching is windows-only", true, "skipped off windows");
-            return;
-        }
-
         var dataDir = Path.Combine(Path.GetTempPath(), "llama-cudart-tests", Guid.NewGuid().ToString("N"));
         var service = new LlamaCppDownloadService(dataDir);
+
+        var linux = Match(service, "llama-b11002-bin-ubuntu-cuda-13.3-x64.tar.gz", ReleaseB11002);
+        h.Check("ubuntu cuda takes its own runtime", linux == "cudart-llama-b11002-bin-ubuntu-cuda-13.3-x64.tar.gz", linux ?? "null");
 
         var cuda134 = Match(service, "llama-b11002-bin-win-cuda-13.4-x64.zip", ReleaseB11002);
         h.Check("cuda 13.4 x64 takes the windows runtime zip",

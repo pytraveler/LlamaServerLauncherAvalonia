@@ -1332,7 +1332,7 @@
     <value>Auto-detected</value>
   </data>
   <data name="NoMmapCrashAdvice" xml:space="preserve">
-    <value>Server '{0}' hit a CUDA pinned-memory failure while loading with --no-mmap. Loading large models this way is unreliable — try disabling "No mmap" in the profile.</value>
+    <value>Server '{0}' hit a CUDA pinned-memory failure while loading without mmap. Loading large models this way is unreliable — try disabling "No mmap" in the profile.</value>
   </data>
   <data name="TooltipAutoDetectedBackend" xml:space="preserve">
     <value>The build was pre-selected based on your detected GPU. You can still choose a different one.</value>
@@ -1885,7 +1885,7 @@ Stop and continue?</value>
     <value>Optimize…</value>
   </data>
   <data name="OptSettings" xml:space="preserve">
-    <value>Settings</value>
+    <value>Benchmark settings</value>
   </data>
   <data name="OptLlamaBenchPath" xml:space="preserve">
     <value>llama-bench path</value>
@@ -1942,7 +1942,7 @@ Stop and continue?</value>
     <value>Auto-fit GPU layers (--fit)</value>
   </data>
   <data name="OptUseFitHint" xml:space="preserve">
-    <value>Let llama-bench pick -ngl to fit VRAM, reserving room for the context size above (like the server's --fit). Needs a context size and a build with --fit-target. When on, the GPU-layers range is ignored.</value>
+    <value>Let llama-bench pick -ngl to fit VRAM, reserving room for the context and memory margin. This ignores the GPU layer range. Set a context size and use a build with --fit-target.</value>
   </data>
   <data name="OptFitMargin" xml:space="preserve">
     <value>Fit margin (MiB)</value>
@@ -1957,7 +1957,7 @@ Stop and continue?</value>
     <value>Use HTTP benchmark (experimental)</value>
   </data>
   <data name="OptNoMmap" xml:space="preserve">
-    <value>--no-mmap (server, HTTP mode)</value>
+    <value>No mmap (server, HTTP mode)</value>
   </data>
   <data name="OptNoImprovementApply" xml:space="preserve">
     <value>Optimization did not beat the baseline — config left unchanged.</value>
@@ -2006,6 +2006,9 @@ Stop and continue?</value>
   </data>
   <data name="OptWarnNoCacheFlag" xml:space="preserve">
     <value>Warning: this llama-bench has no cache-type flag — KV cache type will NOT be applied.</value>
+  </data>
+  <data name="OptErrNoMmapUnavailable" xml:space="preserve">
+    <value>Could not verify that the selected llama-server supports "No mmap". Check the server build or retry without this option.</value>
   </data>
   <data name="OptErrServerNotFound" xml:space="preserve">
     <value>llama-server was not found for the HTTP benchmark. Set the server executable path.</value>
@@ -2071,7 +2074,7 @@ Stop and continue?</value>
     <value>Stage {0}/{1} — {2}/{3}</value>
   </data>
   <data name="OptRuntime" xml:space="preserve">
-    <value>Runtime conditions (match your server)</value>
+    <value>Runtime settings</value>
   </data>
   <data name="OptRuntimeHint" xml:space="preserve">
     <value>Passed to llama-bench so VRAM use matches real runs. Leave empty for bench defaults.</value>
@@ -2455,7 +2458,7 @@ Stop and continue?</value>
     <value>The selected llama-server build has no --mcp-servers-config flag. Update llama.cpp to use this tab.</value>
   </data>
   <data name="McpCorsWarning" xml:space="preserve">
-    <value>With MCP enabled llama-server limits CORS to localhost unless --cors-origins is set explicitly.</value>
+    <value>With MCP, browsers default to same-origin access. Set an API key for network access.</value>
   </data>
   <data name="McpTrustWarning" xml:space="preserve">
     <value>MCP servers run as child processes with the same rights as the launcher. Only add commands you trust.</value>
@@ -2864,5 +2867,23 @@ Download here anyway?</value>
   </data>
   <data name="TooltipLlamaUpdateCheckEnabled" xml:space="preserve">
     <value>When off, the launcher never asks GitHub about new llama.cpp builds. Downloading a build or changing the version by hand keeps working.</value>
+  </data>
+  <data name="ToolsRequireKey" xml:space="preserve">
+    <value>Set an API key to use tools or MCP over the network. For local use, bind to 127.0.0.1.</value>
+  </data>
+  <data name="ObsoleteArguments" xml:space="preserve">
+    <value>This server no longer supports {0}. Review Custom arguments in the profile.</value>
+  </data>
+  <data name="SelectGgufShards" xml:space="preserve">
+    <value>Select additional GGUF model files</value>
+  </data>
+  <data name="ShardPathRequired" xml:space="preserve">
+    <value>Enter a GGUF path after each --shard or --ple. Right-click a button to remove an unused option.</value>
+  </data>
+  <data name="ShardAlreadyAdded" xml:space="preserve">
+    <value>The selected files are already in this profile.</value>
+  </data>
+  <data name="ShardPathComma" xml:space="preserve">
+    <value>No files added. Select paths without commas. The --shard option treats commas as file separators.</value>
   </data>
 </root>

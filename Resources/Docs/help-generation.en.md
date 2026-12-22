@@ -4,6 +4,11 @@ The tab has two blocks: **Model parameters** — how the model is loaded into me
 
 ## Model parameters
 
+- **GGUF files on multiple drives**. Select the main model file. On the **Custom args** tab, click **+**, search for `--shard` or `--ple` and select additional GGUF files. Repeat for another drive. You can also enter paths manually, for example `--shard "D:\models\part2.gguf" --shard "E:\models\part3.gguf"` in the text box. You can separate paths with commas. The memory estimate counts each path once.
+- **FP8 KV cache**. For the same token count, K and V data in `f8_e4m3` takes half the space of F16. The server must support this format.
+- **Automatic MoE placement**. With `--moe-cache-fit`, the server chooses unspecified settings at startup. Actual memory use may differ from the estimate.
+- **Disk prompt cache**. Point `--cache-disk` to an existing folder and keep the RAM cache enabled. Data persists across restarts. The default size is unlimited. For example, `--cache-disk-max-size 4096` sets a 4 GiB limit.
+
 - **Context size** (`-c`) — how many tokens the model remembers. The upper bound comes from the selected model's GGUF metadata. Context costs VRAM: the larger it is, the less is left for model layers. Left empty, it is chosen by llama-server itself: it takes the context the model was trained for, and `--fit`, which is on by default, shrinks it until everything fits in VRAM, but not below 4096 (`--fit-ctx`). With several slots and no unified KV cache, every slot gets that much. `0` asks for the full model context and stops `--fit` from shrinking it. Builds without `--fit` use 4096.
 - **Threads** (`-t`) — CPU threads. Your physical core count is a reasonable starting point.
 - **GPU layers** (`-ngl`) — how many layers to offload to the GPU. The hint next to the field ("offload all N layers") fills in the layer count read from the GGUF. Fewer layers means less VRAM and markedly lower speed.

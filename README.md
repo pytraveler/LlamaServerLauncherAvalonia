@@ -13,13 +13,13 @@
   <a href="https://github.com/pytraveler/LlamaServerLauncherAvalonia/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/pytraveler/LlamaServerLauncherAvalonia/total"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/pytraveler/LlamaServerLauncherAvalonia"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue">
-  <img alt=".NET 8" src="https://img.shields.io/badge/.NET-8.0-512BD4">
+  <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10.0-512BD4">
   <a href="https://www.youtube.com/watch?v=vcPGTI_VA4k"><img alt="YouTube" src="https://img.shields.io/badge/YouTube-review-FF0000?logo=youtube&logoColor=white"></a>
 </p>
 
 A cross-platform desktop application for launching and managing [llama.cpp](https://github.com/ggerganov/llama.cpp) server instances with an intuitive graphical interface.
 
-Built with [Avalonia UI](https://avaloniaui.net/) and .NET 8.
+Built with [Avalonia UI](https://avaloniaui.net/) and .NET 10.
 
 <p align="center">
   <img src="docs/images/main_window_preview_EN.png" alt="Main window" width="820" />
@@ -200,7 +200,7 @@ Attach Model Context Protocol servers to a profile so the launched model can cal
 
 ### On-Demand Model Proxy (OpenAI-compatible)
 A built-in reverse proxy that loads the right profile on demand when an API request arrives — point a client like Cherry Studio at it and the matching model is loaded automatically, served, and unloaded when idle.
-- **API endpoints** - `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/rerank`, `/infill`, the Anthropic `/v1/messages`, speech recognition `/v1/audio/transcriptions` and speech synthesis `/tts`, plus `/v1/models` (advertises your profiles as models) and `/health`; the legacy paths without `/v1` and the token counting routes go through as well
+- **API endpoints** - `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/rerank`, `/infill`, the Anthropic `/v1/messages`, speech recognition `/v1/audio/transcriptions` and speech synthesis `/v1/audio/speech` and `/tts`, plus `/v1/models` (advertises your profiles as models) and `/health`; the legacy paths without `/v1` and the token counting routes go through as well
 - **Profile = model** — send the profile name in the request's `model` field; the proxy starts that profile, waits until it is healthy, then proxies the request and streams the response back (SSE supported)
 - **One model in VRAM** — starting a profile evicts any other running one, so only a single model stays loaded
 - **Idle auto-unload** — stops the server after a configurable idle timeout (set to `0` to disable)
@@ -310,7 +310,7 @@ Dropped `.bat`, `.sh` and `.command` files go through the same command parser as
 
 ## Requirements
 
-- .NET 8.0 Runtime or self-contained build
+- .NET 10.0 Runtime or self-contained build
 - [llama.cpp](https://github.com/ggerganov/llama.cpp/releases) server binary (`llama-server`), or download it from within the app
 
 ## Installation
@@ -319,12 +319,28 @@ Dropped `.bat`, `.sh` and `.command` files go through the same command parser as
 2. Put executable file to your desired location
 3. Run `LlamaServerLauncher`
 
+### First launch on macOS
+
+Download `LlamaServerLauncher_osx_arm64` for Apple Silicon or `LlamaServerLauncher_osx_x64` for Intel. The executable includes .NET and comes without an `.app` bundle.
+
+Download `SHA256SUMS` from the same release. Open Terminal in the folder containing both files. This example uses Apple Silicon. On Intel, replace `arm64` with `x64`.
+
+```bash
+cd ~/Downloads
+app=LlamaServerLauncher_osx_arm64
+grep "  $app$" SHA256SUMS | shasum -a 256 -c - &&
+  chmod u+x "$app" &&
+  "./$app"
+```
+
+The command runs the launcher only if the checksum matches. The executable has no Apple Developer ID signature or Apple notarization. If macOS blocks the first launch, verify the build provenance below and review [Apple's guidance](https://support.apple.com/en-us/102445).
+
 ## Verifying releases
 
 All release binaries are built by GitHub Actions and ship with a
 [build provenance attestation](https://docs.github.com/actions/security-guides/using-artifact-attestations)
-plus SHA-256 checksums (the checksum file is GPG-signed). The binaries themselves are
-**not** code-signed, so verifying provenance/checksums is the recommended way to trust a download.
+plus SHA-256 checksums (the checksum file is GPG-signed). The binaries have no publisher signature.
+Check the build provenance and the checksum of your download.
 
 ### 1. Verify provenance (proves the binary was built from this repository)
 
@@ -338,8 +354,11 @@ gh attestation verify LlamaServerLauncher_win_x64.exe \
 ### 2. Verify integrity (checksums)
 
 ```bash
-# Linux / macOS
-sha256sum -c SHA256SUMS
+# Linux
+sha256sum -c SHA256SUMS --ignore-missing
+
+# macOS
+shasum -a 256 -c SHA256SUMS --ignore-missing
 
 # Windows PowerShell — compare against the value in SHA256SUMS
 (Get-FileHash LlamaServerLauncher_win_x64.exe -Algorithm SHA256).Hash
@@ -366,7 +385,7 @@ Signing key fingerprint (verify it matches after import):
 ## Build from Source
 
 ### Prerequisites
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 
 ### Build Commands
 
@@ -475,7 +494,7 @@ Optionally, on the **Behavior** tab, enable **Free ComfyUI VRAM before loading a
 
 ## Architecture
 
-- **Framework**: Avalonia 12.0.1 (.NET 8.0)
+- **Framework**: Avalonia 12.0.1 (.NET 10.0)
 - **Pattern**: MVVM (Model-View-ViewModel)
 - **Build**: Self-contained single-file executable
 

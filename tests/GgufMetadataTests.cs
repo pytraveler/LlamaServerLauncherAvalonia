@@ -269,6 +269,16 @@ public static class GgufMetadataTests
             ReadInfo(model)?.Tensors == null, "not read");
 
         var t = ReadDetailed(model)?.Tensors;
+        h.Check("unknown weight types invalidate estimates", t?.HasUnknownTypes == true, "ok");
+        var recent = ReadDetailed(BuildGguf(3, 1, w => WriteKvString(w, "general.architecture", "llama"), 5, w =>
+        {
+            WriteTensor(w, "blk.0.a", 40, 256);
+            WriteTensor(w, "blk.0.b", 41, 256);
+            WriteTensor(w, "blk.0.c", 42, 256);
+            WriteTensor(w, "blk.0.d", 43, 256);
+            WriteTensor(w, "blk.0.e", 143, 256);
+        }))?.Tensors;
+        h.Check("recent GGML types", recent is { TotalBytes: 564, HasUnknownTypes: false }, recent?.TotalBytes.ToString() ?? "null");
         h.Check("every tensor is accounted for", t?.TensorCount == 6, t?.TensorCount.ToString() ?? "null");
         h.Check("total weight size", t?.TotalBytes == 1714, t?.TotalBytes.ToString() ?? "null");
         h.Check("embeddings are kept apart", t?.EmbeddingBytes == 64, t?.EmbeddingBytes.ToString() ?? "null");
@@ -422,6 +432,16 @@ public static class GgufMetadataTests
             var single = GgufMetadataService.EnumerateShards(plain);
             h.Check("a plain file is its own only part",
                 single.Count == 1 && single[0] == plain, single.Count.ToString());
+
+            var extra = Path.Combine(dir, "extra.gguf");
+            var data = BuildGguf(3, 1, w => WriteKvString(w, "general.architecture", "llama"),
+                1, w => WriteTensor(w, "blk.0.attn_k.weight", 1, 8, 4));
+            File.WriteAllBytes(plain, data);
+            File.WriteAllBytes(extra, data);
+            var pair = GgufMetadataService.TryReadDetailed(plain, new[] { extra, plain, extra });
+            h.Check("each path is counted once", pair?.ShardsRead == 2 && pair.Tensors?.TotalBytes == 128, pair?.ShardsRead.ToString() ?? "null");
+            h.Check("no partial weights for absent shard",
+                GgufMetadataService.TryReadDetailed(plain, new[] { extra + ".missing" }) is { Tensors: null }, "ok");
 
             var missing = Path.Combine(dir, "absent-00001-of-00002.gguf");
             var none = GgufMetadataService.EnumerateShards(missing);

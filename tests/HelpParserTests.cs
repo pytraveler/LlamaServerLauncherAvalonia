@@ -146,6 +146,11 @@ public static class HelpParserTests
             "null");
 
         h.Section("LlamaHelpParserService: supported flags");
+        var active = LlamaHelpParserService.ParseFlagsFromHelp(
+            "--draft, --draft-max N       the argument has been removed. use --new\n" +
+            "--ple, --shard FILE          can coexist with --unrelated\n" +
+            "                             --not-an-option inside text\n");
+        h.Check("removed arguments and mentions excluded", active.SetEquals(new[] { "--ple", "--shard" }), string.Join(" ", active));
 
         var flags = LlamaHelpParserService.ParseFlagsFromHelp(Help);
         h.Check("a dotted flag is supported under its full name",

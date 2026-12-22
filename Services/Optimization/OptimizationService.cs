@@ -34,6 +34,9 @@ public sealed class OptimizationService
         _log = log;
     }
 
+    internal static string? ResolveServerPath(string? path) =>
+        LlamaServerService.ResolveExecutablePath(string.IsNullOrWhiteSpace(path) ? "llama-server" : path);
+
     public async Task<OptimizationResult> RunAsync(
         OptimizationOptions opts,
         IProgress<OptimizationProgress>? progress,
@@ -48,11 +51,17 @@ public sealed class OptimizationService
 
         if (http)
         {
-            var serverExe = LlamaServerService.ResolveExecutablePath(
-                string.IsNullOrWhiteSpace(opts.LlamaServerExecutablePath) ? "llama-server" : opts.LlamaServerExecutablePath!);
+            var serverExe = ResolveServerPath(opts.LlamaServerExecutablePath);
             if (serverExe == null)
                 throw new InvalidOperationException(LocalizedStrings.Instance.OptErrServerNotFound);
-            bench = new ServerBenchmarkService(serverExe, log: _log, noMmap: opts.NoMmap);
+            var flags = opts.NoMmap || opts.UseFit
+                ? await LlamaHelpParserService.GetSupportedFlagsAsync(serverExe) : null;
+            if (opts.NoMmap && ServerArgvBuilder.ResolveNoMmapFlag(flags) == null)
+                throw new InvalidOperationException(LocalizedStrings.Instance.OptErrNoMmapUnavailable);
+            if (opts.UseFit && flags != null && !flags.Contains("--fit-target") && !flags.Contains("-fitt"))
+                progress?.Report(new OptimizationProgress { Phase = OptimizationPhase.NglEstimation,
+                    Message = LocalizedStrings.Instance.OptWarnNoFitFlag });
+            bench = new ServerBenchmarkService(serverExe, log: _log, noMmap: opts.NoMmap, supportedFlags: flags);
             _log?.Info($"OptimizationService: HTTP benchmark via real llama-server at {serverExe} (noMmap={opts.NoMmap})");
         }
         else

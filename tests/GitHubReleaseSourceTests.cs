@@ -98,7 +98,10 @@ public static class GitHubReleaseSourceTests
             $"first={assets[0].Size} second={assets[1].Size}");
         h.Check("percent-encoded name decoded", assets[2].Name == "llama-b10152-bin-win-cuda-12.8-.pascal+volta.zip",
             $"name={assets[2].Name}");
-        h.Check("web assets carry no digest", assets.All(a => a.Digest == null), "digest must stay null off the API path");
+        h.Check("no digest in markup", assets.All(a => a.Digest == null), "ok");
+        const string digest = "acacacacacacacacacacacacacacacacacacacacacacacacacacacacacacacac";
+        var hashes = GitHubReleaseSource.ParseAssetsFragment(AssetsFragment.Replace("373 MB", $"373 MB</span><span>sha256:{digest}"));
+        h.Check("web digest belongs to the right asset", hashes[0].Digest == digest && hashes[1].Digest == null, "ok");
 
         var uploadedAt = GitHubReleaseSource.ParseLatestTimestamp(AssetsFragment);
         h.Check("newest upload timestamp",

@@ -301,6 +301,10 @@ public static class VramEstimatorTests
         h.Check("a quantized cache is smaller by the block size of the type",
             quantized?.KvBytes == at1k!.KvBytes * 34 / 64, quantized?.KvBytes.ToString() ?? "null");
 
+        var fp8 = VramEstimator.Estimate(model,
+            new VramRequest { ContextSize = 1024, CacheTypeK = "f8_e4m3", CacheTypeV = "f8_e4m3" });
+        h.Check("FP8 cache uses half the bytes of F16", fp8?.KvBytes == at1k!.KvBytes / 2, fp8?.KvBytes.ToString() ?? "null");
+
         var f32 = VramEstimator.Estimate(model,
             new VramRequest { ContextSize = 1024, CacheTypeK = "f32", CacheTypeV = "f32" });
         h.Check("a wider cache type is larger",

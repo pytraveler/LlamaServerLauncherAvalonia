@@ -155,7 +155,7 @@ public static class CommandImport
 
         try
         {
-            return Path.IsPathRooted(path) ? path : null;
+            return CommandLineParser.IsAbsolutePath(path) ? path : null;
         }
         catch
         {

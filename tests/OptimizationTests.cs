@@ -255,6 +255,28 @@ public static class OptimizationTests
 
         var fit = moe with { UseFit = true, GpuLayers = 99, OverridePattern = @"blk\.\d+\.ffn_.*_exps\.=CPU", CacheTypeK = "f16", CacheTypeV = "f16", FlashAttn = true };
         string sf = string.Join(" ", ServerArgvBuilder.Build(fit, 9000));
+        var current = string.Join(" ", ServerArgvBuilder.Build(fit with { FitMarginMiB = 3072 }, 9000,
+            noMmap: true, supportedFlags: new() { "--load-mode", "--fit-target" }));
+        h.Check("server load mode", current.Contains("--load-mode none") && !current.Contains("--no-mmap"), current);
+        h.Check("server fit margin", current.Contains("--fit-target 3072"), current);
+        var low = string.Join(" ", ServerArgvBuilder.Build(fit with { FitMarginMiB = 512 }, 9000,
+            supportedFlags: new() { "-fitt" }));
+        h.Check("server short fit margin and explicit context", low.Contains("-fitt 512") && low.Contains("-c 65535"), low);
+        var legacy = string.Join(" ", ServerArgvBuilder.Build(fit, 9000, noMmap: true, supportedFlags: new() { "--no-mmap" }));
+        h.Check("legacy server loading", legacy.Contains("--no-mmap") && !legacy.Contains("--fit-target"), legacy);
+        var shortMode = string.Join(" ", ServerArgvBuilder.Build(fit, 9000, noMmap: true, supportedFlags: new() { "-lm" }));
+        h.Check("short load mode disables mmap", shortMode.Contains("-lm none") && !shortMode.Contains("--no-mmap"), shortMode);
+        var both = ServerArgvBuilder.Build(fit, 9000, noMmap: true, supportedFlags: new() { "-lm", "--load-mode", "--no-mmap" });
+        h.Check("prefer one modern load option", both.Contains("--load-mode") && !both.Contains("-lm") && !both.Contains("--no-mmap"), string.Join(" ", both));
+        var noSupport = new HashSet<string> { "--mmap", "--mlock" };
+        var defaults = ServerArgvBuilder.Build(fit, 9000);
+        h.Check("positive mmap flag alone cannot disable mmap", ServerArgvBuilder.ResolveNoMmapFlag(noSupport) == null
+            && ServerArgvBuilder.Build(fit, 9000, noMmap: true, supportedFlags: noSupport).SequenceEqual(defaults),
+            "no unsupported argument");
+        h.Check("unknown help cannot disable mmap", ServerArgvBuilder.ResolveNoMmapFlag(null) == null
+            && ServerArgvBuilder.Build(fit, 9000, noMmap: true).SequenceEqual(defaults), "no fallback on failed probe");
+        h.Check("unchecked mmap option keeps server defaults", ServerArgvBuilder.Build(fit, 9000, supportedFlags: new() { "--load-mode", "--no-mmap" })
+            .SequenceEqual(defaults), "no loading option");
         h.Check("server-B argv omits -ngl in fit mode", !sf.Contains("-ngl"), sf);
         h.Check("server-B argv override-tensor passthrough", sf.Contains("--override-tensor blk\\.\\d+\\.ffn_.*_exps\\.=CPU"), sf);
         h.Check("server-B argv flash on rendered (f16, flash=true)", sf.Contains("--flash-attn on"), sf);

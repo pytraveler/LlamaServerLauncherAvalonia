@@ -63,7 +63,16 @@ public class OptimizationViewModel : INotifyPropertyChanged
     public string ModelPath { get => _modelPath; set => Set(ref _modelPath, value); }
 
     private string _serverExePath;
-    public string ServerExePath { get => _serverExePath; set => Set(ref _serverExePath, value); }
+    public string ServerExePath
+    {
+        get => _serverExePath;
+        set
+        {
+            if (!Set(ref _serverExePath, value)) return;
+            NoMmap = false;
+            _ = RefreshNoMmapSupportAsync();
+        }
+    }
 
     private string _llamaBenchPath = "";
     public string LlamaBenchPath { get => _llamaBenchPath; set => Set(ref _llamaBenchPath, value); }
@@ -117,7 +126,41 @@ public class OptimizationViewModel : INotifyPropertyChanged
     public string FitMargin { get => _fitMargin; set => Set(ref _fitMargin, value); }
 
     private bool _useHttpBenchmark;
-    public bool UseHttpBenchmark { get => _useHttpBenchmark; set => Set(ref _useHttpBenchmark, value); }
+    public bool UseHttpBenchmark
+    {
+        get => _useHttpBenchmark;
+        set
+        {
+            if (Set(ref _useHttpBenchmark, value))
+                _ = RefreshNoMmapSupportAsync();
+        }
+    }
+
+    private int _serverProbe;
+    private bool _canDisableMmap;
+    public bool CanDisableMmap { get => _canDisableMmap; private set => Set(ref _canDisableMmap, value); }
+
+    internal async Task RefreshNoMmapSupportAsync()
+    {
+        int request = ++_serverProbe;
+        CanDisableMmap = false;
+        if (!UseHttpBenchmark) return;
+
+        try
+        {
+            var path = OptimizationService.ResolveServerPath(ServerExePath);
+            var flags = path == null ? null : await LlamaHelpParserService.GetSupportedFlagsAsync(path);
+            if (request != _serverProbe) return;
+            CanDisableMmap = ServerArgvBuilder.ResolveNoMmapFlag(flags) != null;
+        }
+        catch (Exception ex)
+        {
+            if (request != _serverProbe) return;
+            _log?.Warning($"Could not check mmap support: {ex.Message}");
+        }
+
+        if (!CanDisableMmap) NoMmap = false;
+    }
 
     private bool _pruneBatchLtUbatch;
     public bool PruneBatchLtUbatch { get => _pruneBatchLtUbatch; set => Set(ref _pruneBatchLtUbatch, value); }
@@ -262,6 +305,8 @@ public class OptimizationViewModel : INotifyPropertyChanged
         }
         catch (Exception ex)
         {
+            if (NoMmap && UseHttpBenchmark)
+                _ = RefreshNoMmapSupportAsync();
             _log?.Error($"Optimization failed: {ex}");
             StatusMessage = $"{Localized.OptError}: {ex.Message}";
             ProgressText = Localized.OptError;
@@ -350,7 +395,7 @@ public class OptimizationViewModel : INotifyPropertyChanged
             SearchSpace = ss,
             UseHttpBenchmark = UseHttpBenchmark,
             TuneNCpuMoe = TuneNCpuMoe,
-            NoMmap = NoMmap,
+            NoMmap = CanDisableMmap && NoMmap,
             PruneBatchLtUbatch = PruneBatchLtUbatch,
             EstimateContext = EstimateContext,
         };

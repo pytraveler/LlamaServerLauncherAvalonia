@@ -16,9 +16,8 @@ public static class CommandLineBuilder
         
         var processedProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var normalizedCustomArgs = CommandLineParser.NormalizeSpecialCharacters(config.CustomArguments);
-        var disabledCustomArgs = DisabledCustomArgs(config);
-        var customArgValues = ActiveCustomArgValues(normalizedCustomArgs, disabledCustomArgs);
+        var customTokens = ActiveCustomTokens(config);
+        var customArgValues = CommandLineParser.GetArgumentValues(customTokens);
 
         bool IsOverriddenByAlias(string flag)
         {
@@ -300,7 +299,7 @@ public static class CommandLineBuilder
         {
             bool specTypeValueValid = validSpecTypeValues == null
                 || validSpecTypeValues.Count == 0
-                || validSpecTypeValues.Contains(config.SpecType);
+                || SupportsSpecTypes(config.SpecType, validSpecTypeValues);
 
             if (specTypeValueValid)
             {
@@ -378,13 +377,70 @@ public static class CommandLineBuilder
 
         AddBoolFlag(args, "-v", config.VerboseLogging);
 
-        AddRemainingCustomArgs(args, normalizedCustomArgs, customArgValues, disabledCustomArgs);
+        AddRemainingCustomArgs(args, customTokens);
 
         return string.Join(" ", args);
     }
 
+    public static List<string> ObsoleteArguments(ServerConfiguration config, HashSet<string> flags) =>
+        ActiveCustomArguments(config).Keys.Where(k => !flags.Contains(k) && k is
+            "-dt" or "--defrag-thold" or "--draft" or "--draft-n" or "--draft-max" or "--draft-min"
+            or "--draft-n-min" or "--spec-ngram-size-n" or "--spec-ngram-size-m" or "--spec-ngram-min-hits").ToList();
+
+    public static bool NeedsToolApiKey(ServerConfiguration config)
+    {
+        var custom = ActiveCustomArguments(config);
+        if (custom.ContainsKey("--allow-unauthenticated-tools")) return false;
+        if (string.IsNullOrEmpty(config.McpConfigPath) &&
+            !custom.Keys.Any(k => k is "--tools" or "--agent" or "-ag" or "--mcp-servers-config"
+                or "--mcp-servers-json" or "--ui-mcp-proxy" or "--webui-mcp-proxy")) return false;
+        var hosts = custom.GetValueOrDefault("--host") ?? config.Host;
+        return (config.RunInDocker || EndpointSnippets.SplitHosts(hosts).Any(h =>
+            !EndpointSnippets.IsUnixSocket(h) && h is not ("localhost" or "::1" or "[::1]")
+            && !h.StartsWith("127.", StringComparison.Ordinal)))
+            && string.IsNullOrWhiteSpace(ClientApiKey(config))
+            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LLAMA_API_KEY"))
+            && string.IsNullOrWhiteSpace(FirstApiKeyFromFile(Environment.GetEnvironmentVariable("LLAMA_ARG_API_KEY_FILE")));
+    }
+
+    private static bool MissingShardPath(List<string> tokens, int i) =>
+        IsShardFlag(tokens[i]) && (i + 1 == tokens.Count || CommandLineParser.IsFlag(tokens[i + 1])
+            || tokens[i + 1].Split(',').Any(string.IsNullOrWhiteSpace));
+
+    public static bool HasMissingShardPath(ServerConfiguration config)
+    {
+        var tokens = ActiveCustomTokens(config);
+        for (int i = 0; i < tokens.Count; i++)
+            if (MissingShardPath(tokens, i)) return true;
+        return false;
+    }
+
+    internal static IEnumerable<string> ShardArguments(ServerConfiguration config, string flag, IEnumerable<string> paths)
+    {
+        var seen = new HashSet<string>(ExtraShards(config),
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        if (!string.IsNullOrWhiteSpace(config.ModelPath)) seen.Add(config.ModelPath);
+        foreach (var path in paths)
+            if (!string.IsNullOrWhiteSpace(path) && seen.Add(path))
+                yield return $"{flag} {QuoteValue(path)}";
+    }
+
+    public static IEnumerable<string> ExtraShards(ServerConfiguration config)
+    {
+        var tokens = ActiveCustomTokens(config);
+        for (int i = 0; i + 1 < tokens.Count; i++)
+        {
+            if (!IsShardFlag(tokens[i]) || MissingShardPath(tokens, i)) continue;
+            foreach (var path in tokens[++i].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                yield return path;
+        }
+    }
+
+    public static bool SupportsSpecTypes(string types, List<string> supported) =>
+        types.Split(',').All(type => supported.Contains(type));
+
     public static Dictionary<string, string?> ActiveCustomArguments(ServerConfiguration config) =>
-        ActiveCustomArgValues(CommandLineParser.NormalizeSpecialCharacters(config.CustomArguments), DisabledCustomArgs(config));
+        CommandLineParser.GetArgumentValues(ActiveCustomTokens(config));
 
     public static bool LacksExperts(GgufModelInfo? model) =>
         model != null && !string.IsNullOrEmpty(model.Architecture) && !model.IsProjector
@@ -425,20 +481,38 @@ public static class CommandLineBuilder
         }
     }
 
-    private static HashSet<string> DisabledCustomArgs(ServerConfiguration config) =>
-        config.CustomArgumentToggleStates?
-            .Where(kvp => !kvp.Value)
-            .Select(kvp => kvp.Key)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase) ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    internal static bool IsShardFlag(string flag) => flag is "--shard" or "--ple";
 
-    private static Dictionary<string, string?> ActiveCustomArgValues(string normalizedCustomArgs, HashSet<string> disabled)
+    internal static string ToggleKey(string flag, Dictionary<string, int> counts)
     {
-        if (string.IsNullOrEmpty(normalizedCustomArgs))
-            return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        if (!IsShardFlag(flag)) return flag;
+        int n = counts[flag] = counts.GetValueOrDefault(flag) + 1;
+        return n == 1 ? flag : $"{flag}#{n}";
+    }
 
-        return CommandLineParser.GetArgumentValues(CommandLineParser.ParseArguments(normalizedCustomArgs))
-            .Where(kvp => !disabled.Contains(kvp.Key))
-            .ToDictionary(kvp => kvp.Key, kvp => kvp.Value, StringComparer.OrdinalIgnoreCase);
+    private static List<string> ActiveCustomTokens(ServerConfiguration config)
+    {
+        var tokens = CommandLineParser.ParseArguments(CommandLineParser.NormalizeSpecialCharacters(config.CustomArguments));
+        var states = config.CustomArgumentToggleStates;
+        if (states == null || !states.ContainsValue(false)) return tokens;
+
+        var counts = new Dictionary<string, int>();
+        var active = new List<string>();
+        var disabled = states.Where(p => !p.Value).Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < tokens.Count; i++)
+        {
+            string flag = tokens[i];
+            if (!CommandLineParser.IsFlag(flag)) continue;
+            string key = ToggleKey(flag, counts);
+            if (disabled.Contains(key) || (!states.ContainsKey(key) && disabled.Contains(flag)))
+            {
+                if (i + 1 < tokens.Count && !CommandLineParser.IsFlag(tokens[i + 1])) i++;
+                continue;
+            }
+            active.Add(flag);
+            if (i + 1 < tokens.Count && !CommandLineParser.IsFlag(tokens[i + 1])) active.Add(tokens[++i]);
+        }
+        return active;
     }
 
     private static string? GetPropertyNameForFlag(string flag)
@@ -586,27 +660,16 @@ public static class CommandLineBuilder
         return false;
     }
 
-    private static void AddRemainingCustomArgs(List<string> args, string normalizedCustomArgs, Dictionary<string, string?> usedCustomValues, HashSet<string> disabledCustomArgs)
+    private static void AddRemainingCustomArgs(List<string> args, List<string> parsed)
     {
-        if (string.IsNullOrEmpty(normalizedCustomArgs))
-            return;
-
-        var parsed = CommandLineParser.ParseArguments(normalizedCustomArgs);
-
         for (int i = 0; i < parsed.Count; i++)
         {
             string arg = parsed[i];
             if (!CommandLineParser.IsFlag(arg))
                 continue;
 
-            if (disabledCustomArgs.Contains(arg))
-            {
-                if (i + 1 < parsed.Count && !CommandLineParser.IsFlag(parsed[i + 1]))
-                    i++;
-                continue;
-            }
-
-            if (IsFlagAlreadyEmitted(args, arg))
+            if (MissingShardPath(parsed, i)) continue;
+            if (!IsShardFlag(arg) && IsFlagAlreadyEmitted(args, arg))
             {
                 if (i + 1 < parsed.Count && !CommandLineParser.IsFlag(parsed[i + 1]))
                     i++;
@@ -664,6 +727,16 @@ public static class CommandLineBuilder
         return "docker " + string.Join(" ", dockerArgs);
     }
 
+    private static string? MountDirectory(string path)
+    {
+        if (!OperatingSystem.IsWindows() && CommandLineParser.IsWindowsPath(path))
+        {
+            int slash = Math.Max(path.LastIndexOf('/'), path.LastIndexOf('\\'));
+            return slash > 0 ? path[..(slash == 2 ? 3 : slash)] : null;
+        }
+        return Path.GetDirectoryName(Path.GetFullPath(path));
+    }
+
     private static ServerConfiguration RewritePathsForDocker(ServerConfiguration config, out List<string> volumes)
     {
         volumes = new List<string>();
@@ -675,7 +748,7 @@ public static class CommandLineBuilder
 
         if (!string.IsNullOrEmpty(config.ModelPath))
         {
-            var dir = Path.GetDirectoryName(Path.GetFullPath(config.ModelPath));
+            var dir = MountDirectory(config.ModelPath);
             if (!string.IsNullOrEmpty(dir) && !mountMap.ContainsKey(dir))
             {
                 var mountPoint = $"/models/{mountMap.Count}";
@@ -695,7 +768,7 @@ public static class CommandLineBuilder
 
         if (!string.IsNullOrEmpty(config.MmprojPath))
         {
-            var dir = Path.GetDirectoryName(Path.GetFullPath(config.MmprojPath));
+            var dir = MountDirectory(config.MmprojPath);
             if (!string.IsNullOrEmpty(dir) && !mountMap.ContainsKey(dir))
             {
                 var mountPoint = $"/models/{mountMap.Count}";
@@ -705,7 +778,7 @@ public static class CommandLineBuilder
 
         if (!string.IsNullOrEmpty(config.SpecDraftModel))
         {
-            var dir = Path.GetDirectoryName(Path.GetFullPath(config.SpecDraftModel));
+            var dir = MountDirectory(config.SpecDraftModel);
             if (!string.IsNullOrEmpty(dir) && !mountMap.ContainsKey(dir))
             {
                 var mountPoint = $"/models/{mountMap.Count}";
@@ -718,9 +791,9 @@ public static class CommandLineBuilder
 
         if (!string.IsNullOrEmpty(rewritten.ModelPath))
         {
-            var dir = Path.GetDirectoryName(Path.GetFullPath(config.ModelPath));
+            var dir = MountDirectory(config.ModelPath);
             if (!string.IsNullOrEmpty(dir) && mountMap.TryGetValue(dir, out var mp))
-                rewritten.ModelPath = mp + "/" + Path.GetFileName(config.ModelPath);
+                rewritten.ModelPath = mp + "/" + CommandLineParser.FileName(config.ModelPath);
         }
 
         if (!string.IsNullOrEmpty(rewritten.ModelsDir))
@@ -732,25 +805,25 @@ public static class CommandLineBuilder
 
         if (!string.IsNullOrEmpty(rewritten.MmprojPath))
         {
-            var dir = Path.GetDirectoryName(Path.GetFullPath(config.MmprojPath));
+            var dir = MountDirectory(config.MmprojPath);
             if (!string.IsNullOrEmpty(dir) && mountMap.TryGetValue(dir, out var mp))
-                rewritten.MmprojPath = mp + "/" + Path.GetFileName(config.MmprojPath);
+                rewritten.MmprojPath = mp + "/" + CommandLineParser.FileName(config.MmprojPath);
         }
 
         if (!string.IsNullOrEmpty(rewritten.SpecDraftModel))
         {
-            var dir = Path.GetDirectoryName(Path.GetFullPath(config.SpecDraftModel));
+            var dir = MountDirectory(config.SpecDraftModel);
             if (!string.IsNullOrEmpty(dir) && mountMap.TryGetValue(dir, out var mp))
-                rewritten.SpecDraftModel = mp + "/" + Path.GetFileName(config.SpecDraftModel);
+                rewritten.SpecDraftModel = mp + "/" + CommandLineParser.FileName(config.SpecDraftModel);
         }
 
         if (!string.IsNullOrEmpty(rewritten.McpConfigPath))
         {
-            var dir = Path.GetDirectoryName(Path.GetFullPath(config.McpConfigPath));
+            var dir = MountDirectory(config.McpConfigPath);
             if (!string.IsNullOrEmpty(dir))
             {
                 volumes.Add($"{dir}:/mcp");
-                rewritten.McpConfigPath = "/mcp/" + Path.GetFileName(config.McpConfigPath);
+                rewritten.McpConfigPath = "/mcp/" + CommandLineParser.FileName(config.McpConfigPath);
             }
         }
 

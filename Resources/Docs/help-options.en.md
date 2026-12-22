@@ -12,7 +12,7 @@ The switches here are tri-state: **on**, **off**, and **default**. "Default" mea
 - **Parallel slots** (`-np`) — how many requests the server handles at once. Context is divided between slots.
 - **Context per slot** (`--kv-unified-per-slot`) - a context limit for one slot. With the context size left empty, llama-server sizes the KV cache to slots x this value (4 slots when the slot count is auto), and the VRAM plan on the **Generation** tab counts it the same way. With a context size set, it only caps each slot and the KV cache keeps the size that was set. Needs llama.cpp v0.4.0 (b10809) or newer.
 - **mlock** — keep the model from being swapped out.
-- **mmap** — load the model by memory-mapping the file. Turning it off (`--no-mmap`) is sometimes suggested for speed, but it is also the most common cause of pinned-memory errors and failed CUDA init — the app recognizes those crashes and offers to switch mmap back on.
+- **mmap** — load the model by memory-mapping the file. Turning it off (`--load-mode none`, or `--no-mmap` on older builds) is sometimes suggested for speed, but it is also the most common cause of pinned-memory errors and failed CUDA init — the app recognizes those crashes and offers to switch mmap back on.
 - On newer llama.cpp builds, which dropped `--mmap` and `--mlock`, the mlock and mmap switches are passed together as one `--load-mode`, for example `--load-mode none` with mmap off. A `--load-mode` typed into custom arguments takes over, and then the switches are not passed.
 
 ## Context and prompt cache

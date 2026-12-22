@@ -10,14 +10,6 @@ namespace LlamaServerLauncher.Services;
 
 public static class LlamaHelpParserService
 {
-    private static readonly Regex FlagPattern = new(
-        @"(?:^|\s|,)(-[a-zA-Z](?:\s*,\s*|-+))(?=\s|,|$)|(--[\w][\w-]*)",
-        RegexOptions.Compiled);
-
-    private static readonly Regex AllFlagsPattern = new(
-        @"(-[a-zA-Z][a-zA-Z]*\b)|(--[\w](?:[\w-]|\.(?=\w))*)",
-        RegexOptions.Compiled);
-
     private const int HelpTimeoutSeconds = 10;
 
     private const int MinPlausibleFlagCount = 10;
@@ -59,8 +51,6 @@ public static class LlamaHelpParserService
             using var process = new Process { StartInfo = psi };
             process.Start();
 
-            // Read both streams in parallel to avoid deadlock when the process
-            // writes enough to fill one buffer while we're awaiting the other.
             var outputTask = process.StandardOutput.ReadToEndAsync();
             var errorTask = process.StandardError.ReadToEndAsync();
 
@@ -133,32 +123,10 @@ public static class LlamaHelpParserService
         if (string.IsNullOrWhiteSpace(helpText))
             return flags;
 
-        foreach (var line in helpText.Split('\n'))
-        {
-            var trimmed = line.TrimStart();
-            if (string.IsNullOrWhiteSpace(trimmed))
-                continue;
-
-            if (!trimmed.StartsWith("-") && !trimmed.StartsWith("  -"))
-                continue;
-
-            var matches = AllFlagsPattern.Matches(trimmed);
-            foreach (Match match in matches)
-            {
-                if (match.Success)
-                {
-                    var flag = match.Value;
-                    if (flag.StartsWith("--") || flag.StartsWith("-"))
-                    {
-                        if (!IsExcludedFlag(flag))
-                        {
-                            flags.Add(flag);
-                        }
-                    }
-                }
-            }
-        }
-
+        foreach (var argument in ParseArgumentDescriptions(helpText, enrich: false))
+            foreach (var flag in argument.AllFlags)
+                if (!IsExcludedFlag(flag))
+                    flags.Add(flag);
         return flags;
     }
 
@@ -184,8 +152,6 @@ public static class LlamaHelpParserService
         if (string.IsNullOrWhiteSpace(helpText) || string.IsNullOrWhiteSpace(flag))
             return values;
 
-        // Match the flag followed by optional whitespace and a bracketed/angled list of values
-        // Patterns: [val1|val2|val3] or <val1|val2|val3>
         var escapedFlag = Regex.Escape(flag);
         var pattern = escapedFlag + @"\s*(?:\[([^\]]+)\]|<([^>]+)>)";
         var match = Regex.Match(helpText, pattern, RegexOptions.IgnoreCase);
@@ -208,7 +174,7 @@ public static class LlamaHelpParserService
         @"(?<![\w-])--?[a-zA-Z](?:[\w-]|\.(?=\w))*",
         RegexOptions.Compiled);
 
-    public static List<HelpArgumentInfo> ParseArgumentDescriptions(string helpText)
+    public static List<HelpArgumentInfo> ParseArgumentDescriptions(string helpText, bool enrich = true)
     {
         var result = new List<HelpArgumentInfo>();
         if (string.IsNullOrWhiteSpace(helpText))
@@ -230,28 +196,27 @@ public static class LlamaHelpParserService
                 continue;
             }
 
-            if (trimmed.StartsWith("-"))
+            if (trimmed.StartsWith("-") && trimmed.Length > 1 && !char.IsWhiteSpace(trimmed[1])
+                && (!char.IsWhiteSpace(line[0]) || line.Length - trimmed.Length < 8))
             {
-                // Save previous argument
                 if (current != null)
                 {
                     FinalizeArgument(current, descriptionLines);
                     result.Add(current);
                 }
 
-                // Find boundary between flags/description
-                int boundary = FindFlagsDescriptionBoundary(line);
+                int boundary = FindFlagsDescriptionBoundary(trimmed);
 
                 string flagsPart;
                 string descPart;
-                if (boundary >= 0 && boundary < line.Length)
+                if (boundary >= 0 && boundary < trimmed.Length)
                 {
-                    flagsPart = line.Substring(0, boundary).TrimEnd();
-                    descPart = line.Substring(boundary).TrimStart();
+                    flagsPart = trimmed.Substring(0, boundary).TrimEnd();
+                    descPart = trimmed.Substring(boundary).TrimStart();
                 }
                 else
                 {
-                    flagsPart = line.TrimEnd();
+                    flagsPart = trimmed.TrimEnd();
                     descPart = "";
                 }
 
@@ -287,14 +252,12 @@ public static class LlamaHelpParserService
             }
             else if (current != null && !string.IsNullOrWhiteSpace(line))
             {
-                // Continuation line — must be indented
                 if (line.StartsWith(" ") || line.StartsWith("\t"))
                 {
                     descriptionLines.Add(trimmed);
                 }
                 else
                 {
-                    // New section or separator — finalize current
                     FinalizeArgument(current, descriptionLines);
                     result.Add(current);
                     current = null;
@@ -309,8 +272,8 @@ public static class LlamaHelpParserService
             result.Add(current);
         }
 
-        result.RemoveAll(IsRemovedArgument);
-        EnrichFromRegistry(result);
+        result.RemoveAll(a => a.PrimaryFlag.Length == 0 || IsRemovedArgument(a));
+        if (enrich) EnrichFromRegistry(result);
 
         return result;
     }
@@ -363,7 +326,6 @@ public static class LlamaHelpParserService
 
     private static int FindFlagsDescriptionBoundary(string line)
     {
-        // Primary: first double space or tab
         for (int i = 0; i < line.Length - 1; i++)
         {
             if ((line[i] == ' ' && line[i + 1] == ' ') || line[i] == '\t')
@@ -380,7 +342,6 @@ public static class LlamaHelpParserService
             }
         }
 
-        // Fallback: after last flag and its optional value placeholder
         var matches = DescriptionFlagRegex.Matches(line);
         if (matches.Count > 0)
         {
@@ -390,7 +351,6 @@ public static class LlamaHelpParserService
 
             if (!trimmedAfter.StartsWith("-") && !string.IsNullOrWhiteSpace(trimmedAfter))
             {
-                // Likely a value placeholder; find end of it
                 var spaceIdx = trimmedAfter.IndexOf(' ');
                 if (spaceIdx >= 0)
                 {
@@ -407,7 +367,6 @@ public static class LlamaHelpParserService
         var desc = string.Join(" ", descriptionLines).Trim();
         var (def, _) = ExtractMeta(desc);
 
-        // Strip meta markers from description for cleaner display
         desc = Regex.Replace(desc, @"\s*\(default:\s*[^)]+\)", "");
         desc = Regex.Replace(desc, @"\s*\(env:\s*[^)]+\)", "");
         desc = desc.Trim();
@@ -474,12 +433,6 @@ public static class LlamaHelpParserService
 
         var lines = helpText.Split('\n');
 
-        // First, try the "allowed values:" format (modern llama.cpp)
-        // Format:
-        //   -ctk,  --cache-type-k TYPE              KV cache data type for K
-        //                                         allowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1
-        //                                         (default: f16)
-        // Values may continue on the next line (e.g. turbo2, turbo3, turbo4).
         for (int i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
@@ -488,7 +441,6 @@ public static class LlamaHelpParserService
                 && !line.Contains("-ctk", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            // Scan subsequent lines for "allowed values:"
             for (int j = i; j < Math.Min(i + 6, lines.Length); j++)
             {
                 var subLine = lines[j];
@@ -496,12 +448,9 @@ public static class LlamaHelpParserService
                 if (avIdx < 0)
                     continue;
 
-                // Collect the comma-separated values, possibly spanning multiple lines
                 var remaining = subLine.Substring(avIdx + "allowed values:".Length);
                 var collected = remaining;
 
-                // Continue on subsequent lines until we hit a line that starts a new section
-                // (i.e. a non-indented line, or a line with "(default:", "(env:", etc.)
                 for (int k = j + 1; k < Math.Min(j + 4, lines.Length); k++)
                 {
                     var nextLine = lines[k].TrimStart();
@@ -520,11 +469,10 @@ public static class LlamaHelpParserService
                         values.Add(trimmed);
                 }
 
-                return values; // found for -ctk, that's sufficient (same list for -ctv)
+                return values; 
             }
         }
 
-        // Fallback: try bracket/angle patterns on lines containing cache-type/-ctk/-ctv
         foreach (var line in lines)
         {
             if (!line.Contains("cache-type", StringComparison.OrdinalIgnoreCase)
@@ -532,7 +480,6 @@ public static class LlamaHelpParserService
                 && !line.Contains("-ctv", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            // Pattern: [val1|val2|...]
             foreach (Match m in Regex.Matches(line, @"\[([^\]]+)\]"))
             {
                 foreach (var val in m.Groups[1].Value.Split('|'))
@@ -544,7 +491,6 @@ public static class LlamaHelpParserService
                 }
             }
 
-            // Pattern: <val1|val2|...>
             foreach (Match m in Regex.Matches(line, @"<([^>]+)>"))
             {
                 foreach (var val in m.Groups[1].Value.Split('|'))
@@ -567,13 +513,11 @@ public static class LlamaHelpParserService
         if (string.IsNullOrWhiteSpace(helpText))
             return values;
 
-        // Parse lines containing --spec-type
         foreach (var line in helpText.Split('\n'))
         {
             if (!line.Contains("--spec-type", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            // Pattern 1: [val1|val2|...] — newer llama.cpp format
             var bracketPattern = @"\[([^\]]+)\]";
             foreach (Match m in Regex.Matches(line, bracketPattern))
             {
@@ -586,7 +530,6 @@ public static class LlamaHelpParserService
                 }
             }
 
-            // Pattern 2: <val1|val2|...>
             var anglePattern = @"<([^>]+)>";
             foreach (Match m in Regex.Matches(line, anglePattern))
             {
@@ -599,8 +542,6 @@ public static class LlamaHelpParserService
                 }
             }
 
-            // Pattern 3: comma-separated values after --spec-type (e.g. "none,draft-simple,draft-mtp,...")
-            // Newer versions list values like: --spec-type none,draft-simple,draft-mtp,...
             var commaMatch = Regex.Match(line, @"--spec-type\s+([a-zA-Z][\w,-]*(?:,[\w-]+)+)");
             if (commaMatch.Success)
             {

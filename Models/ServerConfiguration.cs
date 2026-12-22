@@ -588,8 +588,9 @@ public static class ServerConfigurationExtensions
         }
 
         var unknownArgs = new List<string>();
-        foreach (var arg in parsedArgs)
+        for (int i = 0; i < parsedArgs.Count; i++)
         {
+            var arg = parsedArgs[i];
             if (!CommandLineParser.IsFlag(arg))
                 continue;
 
@@ -598,8 +599,9 @@ public static class ServerConfigurationExtensions
 
             unknownArgs.Add(arg);
 
-            if (argValues.TryGetValue(arg, out var val) && val != null)
+            if (i + 1 < parsedArgs.Count && !CommandLineParser.IsFlag(parsedArgs[i + 1]))
             {
+                var val = parsedArgs[++i];
                 if (val.Contains(' ') || val.Contains('\t') || val.Contains('"') || val.Contains('\''))
                 {
                     unknownArgs.Add(CommandLineBuilder.QuoteValue(val));

@@ -1332,7 +1332,7 @@
     <value>Автоопределение</value>
   </data>
   <data name="NoMmapCrashAdvice" xml:space="preserve">
-    <value>Сервер «{0}» упал на CUDA pinned-памяти при загрузке с --no-mmap. Загрузка больших моделей в этом режиме ненадёжна — попробуйте отключить «No mmap» в профиле.</value>
+    <value>Сервер «{0}» упал на CUDA pinned-памяти при загрузке без mmap. Загрузка больших моделей в этом режиме ненадёжна — попробуйте отключить «No mmap» в профиле.</value>
   </data>
   <data name="TooltipAutoDetectedBackend" xml:space="preserve">
     <value>Сборка выбрана автоматически по обнаруженному GPU. Вы можете выбрать другую вручную.</value>
@@ -1885,7 +1885,7 @@
     <value>Оптимизировать…</value>
   </data>
   <data name="OptSettings" xml:space="preserve">
-    <value>Настройки</value>
+    <value>Параметры замера</value>
   </data>
   <data name="OptLlamaBenchPath" xml:space="preserve">
     <value>Путь к llama-bench</value>
@@ -1912,7 +1912,7 @@
     <value>скан</value>
   </data>
   <data name="OptTrials" xml:space="preserve">
-    <value>Трайлы</value>
+    <value>Попытки</value>
   </data>
   <data name="OptRepeat" xml:space="preserve">
     <value>Повторы (-r)</value>
@@ -1939,10 +1939,10 @@
     <value>Пропустить прогрев</value>
   </data>
   <data name="OptUseFit" xml:space="preserve">
-    <value>Авто-подбор слоёв GPU (--fit)</value>
+    <value>Автоподбор слоёв GPU (--fit)</value>
   </data>
   <data name="OptUseFitHint" xml:space="preserve">
-    <value>llama-bench сам подберёт -ngl под VRAM, зарезервировав место под указанный выше размер контекста (как --fit у сервера). Нужен размер контекста и сборка с --fit-target. При включении диапазон слоёв GPU игнорируется.</value>
+    <value>llama-bench сам выбирает число слоёв GPU с учётом контекста и запаса памяти. Ручной диапазон слоёв при этом игнорируется. Укажите размер контекста и используйте сборку с --fit-target.</value>
   </data>
   <data name="OptFitMargin" xml:space="preserve">
     <value>Запас для fit (МиБ)</value>
@@ -1951,13 +1951,13 @@
     <value>Оценить макс. контекст (медленнее)</value>
   </data>
   <data name="OptPruneBatchLtUbatch" xml:space="preserve">
-    <value>Отсекать trials где batch &lt; ubatch</value>
+    <value>Отсекать варианты с batch &lt; ubatch</value>
   </data>
   <data name="OptUseHttpBenchmark" xml:space="preserve">
     <value>HTTP-бенчмарк (экспериментально)</value>
   </data>
   <data name="OptNoMmap" xml:space="preserve">
-    <value>--no-mmap (сервер, HTTP-режим)</value>
+    <value>Без mmap (сервер, HTTP-режим)</value>
   </data>
   <data name="OptNoImprovementApply" xml:space="preserve">
     <value>Оптимизация не превзошла базовый конфиг — параметры не изменены.</value>
@@ -2007,6 +2007,9 @@
   <data name="OptWarnNoCacheFlag" xml:space="preserve">
     <value>Внимание: у этого llama-bench нет флага типа кэша — тип KV-кэша НЕ будет применён.</value>
   </data>
+  <data name="OptErrNoMmapUnavailable" xml:space="preserve">
+    <value>Не удалось подтвердить, что выбранный llama-server поддерживает режим "Без mmap". Проверьте сборку или повторите замер без этой настройки.</value>
+  </data>
   <data name="OptErrServerNotFound" xml:space="preserve">
     <value>llama-server не найден для HTTP-бенчмарка. Укажите путь к исполняемому файлу сервера.</value>
   </data>
@@ -2014,10 +2017,10 @@
     <value>llama-bench не найден. Укажите путь к нему или поместите рядом с llama-server / в PATH.</value>
   </data>
   <data name="OptTuneNCpuMoe" xml:space="preserve">
-    <value>Тюнить --n-cpu-moe</value>
+    <value>Подбирать --n-cpu-moe</value>
   </data>
   <data name="OptTuneNCpuMoeHint" xml:space="preserve">
-    <value>Перебирать, сколько слоёв экспертов MoE держать на CPU — главный рычаг для MoE-моделей, не влезающих в VRAM целиком.</value>
+    <value>Подобрать число слоёв, эксперты которых останутся на CPU. Полезно, если MoE-модель не помещается в видеопамять.</value>
   </data>
   <data name="OptCpuMoe" xml:space="preserve">
     <value>MoE на CPU</value>
@@ -2071,10 +2074,10 @@
     <value>Стадия {0}/{1} — {2}/{3}</value>
   </data>
   <data name="OptRuntime" xml:space="preserve">
-    <value>Условия запуска (как на сервере)</value>
+    <value>Условия запуска</value>
   </data>
   <data name="OptRuntimeHint" xml:space="preserve">
-    <value>Передаётся в llama-bench, чтобы расход VRAM совпадал с реальным запуском. Пусто — дефолты бенча.</value>
+    <value>Укажите те же параметры, что и на сервере, чтобы воспроизвести расход видеопамяти. Пустые поля оставляют значения по умолчанию.</value>
   </data>
   <data name="OptCacheTypeK" xml:space="preserve">
     <value>Тип кэша K</value>
@@ -2455,7 +2458,7 @@
     <value>В выбранной сборке llama-server нет флага --mcp-servers-config. Обновите llama.cpp, чтобы пользоваться этой вкладкой.</value>
   </data>
   <data name="McpCorsWarning" xml:space="preserve">
-    <value>При включённом MCP llama-server ограничивает CORS до localhost, если --cors-origins не задан явно.</value>
+    <value>С MCP браузер по умолчанию может обращаться к серверу с того же источника. Для доступа по сети задайте ключ API.</value>
   </data>
   <data name="McpTrustWarning" xml:space="preserve">
     <value>MCP-серверы запускаются дочерними процессами с правами лаунчера. Добавляйте только команды, которым доверяете.</value>
@@ -2864,5 +2867,23 @@
   </data>
   <data name="TooltipLlamaUpdateCheckEnabled" xml:space="preserve">
     <value>Когда выключено, лаунчер не обращается к GitHub за новыми сборками llama.cpp. Скачать сборку или сменить версию вручную по-прежнему можно.</value>
+  </data>
+  <data name="ToolsRequireKey" xml:space="preserve">
+    <value>Для сетевого доступа к инструментам или MCP укажите ключ API. Для работы на этом компьютере выберите 127.0.0.1.</value>
+  </data>
+  <data name="ObsoleteArguments" xml:space="preserve">
+    <value>Сервер больше не поддерживает {0}. Проверьте раздел "Свои аргументы" в профиле.</value>
+  </data>
+  <data name="SelectGgufShards" xml:space="preserve">
+    <value>Выберите дополнительные части модели GGUF</value>
+  </data>
+  <data name="ShardPathRequired" xml:space="preserve">
+    <value>После каждого --shard или --ple укажите путь к части GGUF. Удалите лишние параметры правой кнопкой мыши.</value>
+  </data>
+  <data name="ShardAlreadyAdded" xml:space="preserve">
+    <value>Выбранные файлы уже указаны в профиле.</value>
+  </data>
+  <data name="ShardPathComma" xml:space="preserve">
+    <value>Ничего не добавлено. Выберите пути без запятых. В --shard запятая разделяет имена файлов.</value>
   </data>
 </root>

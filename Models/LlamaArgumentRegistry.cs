@@ -319,7 +319,7 @@ public static class LlamaArgumentRegistry
                 DescriptionEn = "KV cache data type for K",
                 DescriptionRu = "Тип данных кэша KV для K",
                 DefaultValue = "f16",
-                AllowedValues = new() { "f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1" },
+                AllowedValues = new() { "f32", "f16", "bf16", "f8_e4m3", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1" },
                 Category = "common"
             },
             new()
@@ -329,7 +329,7 @@ public static class LlamaArgumentRegistry
                 DescriptionEn = "KV cache data type for V",
                 DescriptionRu = "Тип данных кэша KV для V",
                 DefaultValue = "f16",
-                AllowedValues = new() { "f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1" },
+                AllowedValues = new() { "f32", "f16", "bf16", "f8_e4m3", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1" },
                 Category = "common"
             },
             new()
@@ -726,7 +726,7 @@ public static class LlamaArgumentRegistry
                 DescriptionEn = "KV cache data type for K for the draft model",
                 DescriptionRu = "Тип данных кэша KV для K черновой модели",
                 DefaultValue = "f16",
-                AllowedValues = new() { "f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1" },
+                AllowedValues = new() { "f32", "f16", "bf16", "f8_e4m3", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1" },
                 Category = "common"
             },
             new()
@@ -736,7 +736,7 @@ public static class LlamaArgumentRegistry
                 DescriptionEn = "KV cache data type for V for the draft model",
                 DescriptionRu = "Тип данных кэша KV для V черновой модели",
                 DefaultValue = "f16",
-                AllowedValues = new() { "f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1" },
+                AllowedValues = new() { "f32", "f16", "bf16", "f8_e4m3", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1" },
                 Category = "common"
             },
 
@@ -1295,6 +1295,7 @@ public static class LlamaArgumentRegistry
                 AllowedValues = new()
                 {
                     "none", "draft-simple", "draft-eagle3", "draft-mtp",
+                    "draft-dflash", "draft-dspark", "draft-dflash2", "draft-lilicorr",
                     "ngram-simple", "ngram-map-k", "ngram-map-k4v", "ngram-mod", "ngram-cache"
                 },
                 Category = "speculative"
@@ -1710,8 +1711,8 @@ public static class LlamaArgumentRegistry
             {
                 PrimaryFlag = "--cors-origins",
                 Aliases = new() { "--cors-origins" },
-                DescriptionEn = "Comma-separated list of allowed CORS origins; localhost reflects the Origin header only when it is localhost",
-                DescriptionRu = "Разрешённые источники CORS через запятую; значение localhost возвращает заголовок Origin, только если это localhost",
+                DescriptionEn = "Allowed CORS origins separated by commas. The special value localhost permits only same-origin requests",
+                DescriptionRu = "Разрешённые источники CORS через запятую. Значение localhost допускает только запросы с того же источника",
                 DefaultValue = "*",
                 Category = "server"
             },
@@ -1770,8 +1771,8 @@ public static class LlamaArgumentRegistry
             {
                 PrimaryFlag = "--ui-mcp-proxy",
                 Aliases = new() { "--ui-mcp-proxy", "--no-ui-mcp-proxy", "--webui-mcp-proxy", "--no-webui-mcp-proxy" },
-                DescriptionEn = "Experimental: enable MCP CORS proxy (do not enable in untrusted environments)",
-                DescriptionRu = "Экспериментальное: прокси MCP CORS (не включать в недоверенных средах)",
+                DescriptionEn = "Enable the MCP proxy. Recent servers block private addresses by default",
+                DescriptionRu = "Включить MCP-прокси. Новые серверы по умолчанию блокируют частные адреса",
                 DefaultValue = "disabled",
                 Category = "server"
             },
@@ -2270,6 +2271,142 @@ public static class LlamaArgumentRegistry
                 Aliases = new() { "--spec-default" },
                 DescriptionEn = "Enable default speculative decoding config",
                 DescriptionRu = "Включить конфигурацию спекулятивного декодирования по умолчанию",
+                Category = "server"
+            },
+            new()
+            {
+                PrimaryFlag = "--kv-offload-dir",
+                Aliases = new() { "--kv-offload-dir" },
+                DescriptionEn = "Store sparse attention KV in a memory-mapped file in this directory (Linux and macOS only)",
+                DescriptionRu = "Каталог для файла KV-кэша слоёв разреженного внимания с отображением в память (Linux и macOS)",
+                Category = "common"
+            },
+            new()
+            {
+                PrimaryFlag = "--moe-cache-cpu-share",
+                Aliases = new() { "--moe-cache-cpu-share" },
+                DescriptionEn = "Fraction of cache misses computed on CPU once the MoE cache fills up (0 to 1)",
+                DescriptionRu = "Доля промахов, которые обрабатывает CPU после заполнения кэша MoE (от 0 до 1)",
+                DefaultValue = "0.00",
+                Category = "common"
+            },
+            new()
+            {
+                PrimaryFlag = "--moe-cache-fit",
+                Aliases = new() { "--moe-cache-fit" },
+                DescriptionEn = "Choose unspecified MoE placement, cache, load mode, thread and batch settings at startup",
+                DescriptionRu = "При запуске подобрать незаданные параметры размещения экспертов MoE, кэша, загрузки, потоков и батчей",
+                Category = "common"
+            },
+            new()
+            {
+                PrimaryFlag = "--shard",
+                Aliases = new() { "--shard", "--ple" },
+                DescriptionEn = "Extra GGUF files on any drive. Separate paths with commas or repeat the option",
+                DescriptionRu = "Дополнительные части GGUF на любых дисках. Укажите пути через запятую или повторите аргумент",
+                Category = "common"
+            },
+            new()
+            {
+                PrimaryFlag = "-cdisk",
+                Aliases = new() { "-cdisk", "--cache-disk" },
+                DescriptionEn = "Existing directory for persistent prompt cache. Requires RAM cache",
+                DescriptionRu = "Существующий каталог для сохранения промптов между запусками. Нужен включённый кэш в ОЗУ",
+                Category = "server"
+            },
+            new()
+            {
+                PrimaryFlag = "--cache-disk-max-size",
+                Aliases = new() { "--cache-disk-max-size" },
+                DescriptionEn = "Disk prompt cache limit in MiB (-1 for unlimited). Oldest entries are evicted first",
+                DescriptionRu = "Лимит дискового кэша в МиБ (-1 без ограничения). Первыми удаляются самые старые записи",
+                DefaultValue = "-1",
+                Category = "server"
+            },
+            new()
+            {
+                PrimaryFlag = "--cache-disk-min-tokens",
+                Aliases = new() { "--cache-disk-min-tokens" },
+                DescriptionEn = "Minimum tokens to save or reuse a prompt on disk",
+                DescriptionRu = "Минимальное число токенов для записи промпта на диск или повторного использования",
+                DefaultValue = "1024",
+                Category = "server"
+            },
+            new()
+            {
+                PrimaryFlag = "--kv-unified-preempt",
+                Aliases = new() { "--kv-unified-preempt", "--no-kv-unified-preempt" },
+                DescriptionEn = "Pause and recompute the newest request when the unified KV cache fills up",
+                DescriptionRu = "При заполнении общего KV-кэша приостановить самый новый запрос и пересчитать его позже",
+                DefaultValue = "enabled",
+                Category = "server"
+            },
+            new()
+            {
+                PrimaryFlag = "--ui-mcp-proxy-allow-private-urls",
+                Aliases = new() { "--ui-mcp-proxy-allow-private-urls" },
+                DescriptionEn = "Allow MCP proxy clients to reach localhost and private networks. Use only with trusted clients",
+                DescriptionRu = "Разрешить клиентам MCP-прокси доступ к localhost и частным сетям. Только для доверенных клиентов",
+                DefaultValue = "disabled",
+                Category = "server"
+            },
+            new()
+            {
+                PrimaryFlag = "--allow-unauthenticated-tools",
+                Aliases = new() { "--allow-unauthenticated-tools" },
+                DescriptionEn = "Expose tools, MCP servers or the MCP proxy over the network without an API key. Trusted networks only",
+                DescriptionRu = "Разрешить сетевой доступ к инструментам, MCP-серверам или прокси без ключа API. Только для доверенных сетей",
+                DefaultValue = "disabled",
+                Category = "server"
+            },
+            new()
+            {
+                PrimaryFlag = "--ui-agent",
+                Aliases = new() { "--ui-agent" },
+                DescriptionEn = "Deprecated. The server ignores this option",
+                DescriptionRu = "Устаревший параметр. Сервер его игнорирует",
+                Category = "server"
+            },
+            new()
+            {
+                PrimaryFlag = "--media-allow-private-urls",
+                Aliases = new() { "--media-allow-private-urls" },
+                DescriptionEn = "Allow media downloads from localhost and private networks. Trusted clients only",
+                DescriptionRu = "Разрешить загрузку медиа с localhost и из частных сетей. Только для доверенных клиентов",
+                DefaultValue = "disabled",
+                Category = "server"
+            },
+            new()
+            {
+                PrimaryFlag = "--service-sock",
+                Aliases = new() { "--service-sock" },
+                DescriptionEn = "Unix socket path ending in .sock for the router service API",
+                DescriptionRu = "Путь к Unix-сокету с расширением .sock для служебного API роутера",
+                Category = "server"
+            },
+            new()
+            {
+                PrimaryFlag = "--chat-input-special",
+                Aliases = new() { "--chat-input-special", "--no-chat-input-special" },
+                DescriptionEn = "Parse special tokens in user messages in chat completions",
+                DescriptionRu = "Распознавать специальные токены в сообщениях пользователя в чате",
+                DefaultValue = "enabled",
+                Category = "server"
+            },
+            new()
+            {
+                PrimaryFlag = "--tts-lang",
+                Aliases = new() { "--tts-lang" },
+                DescriptionEn = "Language code for speech synthesis (ISO 639-1)",
+                DescriptionRu = "Код языка синтеза речи (ISO 639-1)",
+                Category = "server"
+            },
+            new()
+            {
+                PrimaryFlag = "--tts-voice",
+                Aliases = new() { "--tts-voice" },
+                DescriptionEn = "Voice for speech synthesis, depending on the model",
+                DescriptionRu = "Голос для синтеза речи. Выбор зависит от модели",
                 Category = "server"
             },
         };

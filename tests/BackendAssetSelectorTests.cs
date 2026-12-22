@@ -63,6 +63,27 @@ public static class BackendAssetSelectorTests
         h.Section("BackendAssetSelector arm64 host");
         Pick(h, "arm64 host prefers win arm build", win, GpuVendor.None, true, "arm64");
 
+        var linux = new List<string>
+        {
+            "llama-b13605-bin-ubuntu-s390x.tar.gz",
+            "llama-b13605-bin-ubuntu-openvino-x64.tar.gz",
+            "llama-b13605-bin-ubuntu-x64.tar.gz"
+        };
+        h.Check("plain Ubuntu CPU preferred", BackendAssetSelector.PickBestIndex(linux, GpuVendor.None, false) == 2, "ok");
+        h.Check("reject s390x", BackendAssetSelector.PickBestIndex(linux.GetRange(0, 1), GpuVendor.None, false) == -1, "ok");
+        h.Check("no matching mac architecture", BackendAssetSelector.PickBestIndex(mac.GetRange(0, 1), GpuVendor.Apple, false) == -1, "ok");
+        var service = new LlamaCppDownloadService(System.IO.Path.GetTempPath());
+        var builds = Assets(win[0], win[^1], linux[2], "llama-b13605-bin-ubuntu-arm64.tar.gz", mac[0], mac[1]);
+        var releases = new[]
+        {
+            new ReleaseInfo { Tag = "v1.2.0", Assets = Assets("nightly-tag.txt") },
+            new ReleaseInfo { Tag = "b10001", Assets = Assets(linux[0]) },
+            new ReleaseInfo { Tag = "b9999", Assets = builds },
+            new ReleaseInfo { Tag = "b10000", Assets = builds }
+        };
+        h.Check("newest compatible nightly", service.LatestBuild(releases)?.Tag == "b10000", "ok");
+        h.Check("no rollback", service.LatestBuild(releases, "b10000") == null, "ok");
+
         h.Section("BackendAssetSelector labels");
         h.Check("cuda label", BackendAssetSelector.BackendLabel("llama-b1-bin-win-cuda-12.4-x64.zip") == "CUDA", BackendAssetSelector.BackendLabel("x-cuda-x"));
         h.Check("vulkan label", BackendAssetSelector.BackendLabel("x-vulkan-x64.zip") == "Vulkan", "ok");

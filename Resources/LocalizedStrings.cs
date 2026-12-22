@@ -209,6 +209,7 @@ public class LocalizedStrings : INotifyPropertyChanged
     public string Jinja => GetString("Jinja");
     public string CustomArguments => GetString("CustomArguments");
     public string CustomArgumentToggleHint => GetString("CustomArgumentToggleHint");
+    public string ShardPathRequired => GetString("ShardPathRequired");
     public string ServerLog => GetString("ServerLog");
     public string ClearLog => GetString("ClearLog");
     public string CopyLog => GetString("CopyLog");
@@ -743,6 +744,7 @@ public string English => GetString("English");
     public string OptWarnNoFitFlag => GetString("OptWarnNoFitFlag");
     public string OptWarnNoCtxFlag => GetString("OptWarnNoCtxFlag");
     public string OptWarnNoCacheFlag => GetString("OptWarnNoCacheFlag");
+    public string OptErrNoMmapUnavailable => GetString("OptErrNoMmapUnavailable");
     public string OptErrServerNotFound => GetString("OptErrServerNotFound");
     public string OptErrBenchNotFound => GetString("OptErrBenchNotFound");
     public string OptTuneNCpuMoe => GetString("OptTuneNCpuMoe");

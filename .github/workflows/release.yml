@@ -119,7 +119,10 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
+
+      - name: Run launcher tests
+        run: dotnet run --project tests/LlamaServerLauncher.Tests.csproj -c Release
 
       - name: Publish all platforms
         run: |

@@ -37,7 +37,9 @@ The **Query** button on the tab reads `GET /tools` from the running server of th
 
 - Child processes run with the same rights as the launcher. Only add commands you trust.
 - An MCP server may start applications of its own, and those outlive the session unless the server stops them itself. So that nothing is left running after llama-server stops, **Settings -> Behavior** has "Stop processes started by the server together with it" (on by default, Windows): the server and everything below it is held in a job object and goes down as a whole.
-- With MCP enabled llama-server limits CORS to localhost unless `--cors-origins` is set explicitly. To reach the server from another machine, add that argument on the **Custom arguments** tab.
+- For local use, keep the host set to `127.0.0.1`. Recent llama-server builds require an API key for network access to MCP, built-in tools and the MCP proxy. The launcher warns you if the key is missing.
+- In a browser, `--cors-origins localhost` allows same-origin requests (same scheme, host and port). For a separate web client, specify its exact origin in `--cors-origins`.
+- Check your MCP server URLs. Recent builds block access to localhost and private networks through the MCP proxy by default. Enabling `--ui-mcp-proxy-allow-private-urls` gives all proxy clients that access.
 - Tool calls need jinja templates. Recent builds enable them by default, so the **Jinja templates** switch on the **Options** tab can stay on Auto; older builds want it on **On**. Set to **Off**, or with `--no-jinja` typed into custom arguments, tool calls stop working, and this tab says so.
 - Warmup costs up to 10 seconds per server, which is added to the startup time.
 - In Docker mode the file is mounted at `/mcp` inside the container, but the commands themselves must exist in the image.

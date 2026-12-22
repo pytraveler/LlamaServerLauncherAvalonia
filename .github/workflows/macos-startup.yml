@@ -1,0 +1,93 @@
+name: macOS startup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build both macOS executables as in the release workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for arch in arm64 x64; do
+            rid="osx-$arch"
+            dotnet publish LlamaServerLauncher.csproj -c Release -r "$rid" \
+              -o "publish/$rid" --self-contained true /p:PublishSingleFile=true
+            cp "publish/$rid/LlamaServerLauncher" "dist/LlamaServerLauncher_osx_$arch"
+          done
+          cd dist
+          sha256sum LlamaServerLauncher_osx_* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-binaries
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  startup:
+    needs: publish
+    name: Start on ${{ matrix.cpu }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            cpu: arm64
+            arch: arm64
+          - runner: macos-15-intel
+            cpu: x86_64
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-binaries
+          path: dist
+      - name: Verify the binary and wait for the main window
+        shell: bash
+        working-directory: dist
+        env:
+          CPU: ${{ matrix.cpu }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          sw_vers
+          test "$(uname -m)" = "$CPU"
+          shasum -a 256 -c SHA256SUMS
+          app="./LlamaServerLauncher_osx_$ARCH"
+          chmod u+x "$app"
+          file "$app"
+          lipo "$app" -verify_arch "$CPU"
+          codesign --verify --strict --verbose=2 "$app"
+          xcrun swiftc ../.github/check-macos-window.swift -o "$RUNNER_TEMP/check-window"
+          "$app" > "$RUNNER_TEMP/launcher.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          if ! "$RUNNER_TEMP/check-window" "$pid"; then
+            tail -100 "$RUNNER_TEMP/launcher.log"
+            exit 1
+          fi
+      - uses: actions/setup-dotnet@v4
+        if: ${{ !cancelled() }}
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run launcher tests
+        if: ${{ !cancelled() }}
+        run: dotnet run --project tests/LlamaServerLauncher.Tests.csproj -c Release

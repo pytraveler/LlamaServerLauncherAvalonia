@@ -24,6 +24,12 @@ public partial class OptimizationWindow : Window
     public OptimizationWindow()
     {
         InitializeComponent();
+        LayoutGrid.SizeChanged += (_, e) =>
+        {
+            var columns = LayoutGrid.ColumnDefinitions;
+            columns[0].MaxWidth = Math.Max(columns[0].MinWidth,
+                e.NewSize.Width - columns[1].Width.Value - columns[2].MinWidth);
+        };
     }
 
     public void RestoreAndActivate(Window owner)
@@ -49,7 +55,19 @@ public partial class OptimizationWindow : Window
         DataContext = vm;
         vm.RequestClose += Close;
         if (dialogGeometryDict != null)
+        {
             DialogPositionHelper.ApplySavedGeometry(this, dialogGeometryDict, "Optimization");
+            if (dialogGeometryDict.TryGetValue("Optimization", out var geometry)
+                && geometry.SettingsWidth is double width && double.IsFinite(width) && width > 0)
+                LayoutGrid.ColumnDefinitions[0].Width = new GridLength(width);
+        }
+    }
+
+    private void ShowExpandedSettings(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Expander section)
+            section.BringIntoView(new Rect(0, 0, section.Bounds.Width,
+                Math.Min(section.Bounds.Height, SettingsScroll.Viewport.Height)));
     }
 
     private async void OpenGuideClick(object? sender, RoutedEventArgs e)
@@ -97,7 +115,8 @@ public partial class OptimizationWindow : Window
             Width = Width,
             Height = Height,
             Left = Position.X,
-            Top = Position.Y
+            Top = Position.Y,
+            SettingsWidth = LayoutGrid.ColumnDefinitions[0].Width.Value
         };
 
         _viewModel?.Cancel();

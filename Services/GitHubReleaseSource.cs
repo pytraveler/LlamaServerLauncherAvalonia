@@ -53,6 +53,9 @@ public static class GitHubReleaseSource
         @"href=""(?<href>/[^""]+/releases/download/[^""]+)""",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
+    private static readonly Regex AssetDigestRegex = new(
+        @"sha256:([0-9a-f]{64})\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     private static readonly Regex AssetSizeRegex = new(
         @">\s*(?<value>[\d.,]+)\s*(?<unit>Bytes|KB|MB|GB|TB)\s*<",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -530,7 +533,9 @@ public static class GitHubReleaseSource
 
             var segmentStart = matches[i].Index;
             var segmentEnd = i + 1 < matches.Count ? matches[i + 1].Index : html.Length;
-            var sizeMatch = AssetSizeRegex.Match(html[segmentStart..segmentEnd]);
+            var segment = html[segmentStart..segmentEnd];
+            var sizeMatch = AssetSizeRegex.Match(segment);
+            var digestMatch = AssetDigestRegex.Match(segment);
 
             result.Add(new ReleaseAsset
             {
@@ -538,6 +543,7 @@ public static class GitHubReleaseSource
                 Size = sizeMatch.Success
                     ? ParseDisplaySize(sizeMatch.Groups["value"].Value, sizeMatch.Groups["unit"].Value)
                     : 0,
+                Digest = digestMatch.Success ? digestMatch.Groups[1].Value : null,
                 DownloadUrl = WebBase + href
             });
         }

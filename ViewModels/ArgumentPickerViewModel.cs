@@ -41,6 +41,7 @@ public class ArgumentPickerViewModel : INotifyPropertyChanged
         _allArguments = arguments.Select(a => new HelpArgumentItem
         {
             PrimaryFlag = a.PrimaryFlag,
+            AllFlags = a.AllFlags,
             Description = a.Description,
             DefaultValue = a.DefaultValue,
             AllowedValues = a.AllowedValues,
@@ -62,7 +63,7 @@ public class ArgumentPickerViewModel : INotifyPropertyChanged
         var filtered = string.IsNullOrEmpty(filter)
             ? _allArguments
             : _allArguments.Where(item =>
-                item.PrimaryFlag.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+                item.AllFlags.Any(f => f.Contains(filter, StringComparison.OrdinalIgnoreCase)) ||
                 item.Description.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
                 (item.AllowedValues != null && item.AllowedValues.Any(v => v.Contains(filter, StringComparison.OrdinalIgnoreCase))));
 
@@ -109,6 +110,7 @@ public class HelpArgumentItem : INotifyPropertyChanged
 {
     private bool _isSelected;
 
+    public List<string> AllFlags { get; set; } = new();
     public string PrimaryFlag { get; set; } = "";
     public string Description { get; set; } = "";
     public string? DefaultValue { get; set; }

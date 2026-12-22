@@ -167,7 +167,7 @@ public static class PromptRunDocument
     {
         var path = run.ConfigSnapshot?.ModelPath;
         if (!string.IsNullOrWhiteSpace(path))
-            return Path.GetFileName(path);
+            return CommandLineParser.FileName(path);
         if (!string.IsNullOrWhiteSpace(run.ConfigSnapshot?.HfFile))
             return run.ConfigSnapshot!.HfFile;
         if (!string.IsNullOrWhiteSpace(run.ConfigSnapshot?.Alias))

@@ -11,10 +11,11 @@ public static class BackendAssetSelector
     public static int PickBestIndex(IReadOnlyList<string> assetNames, GpuVendor vendor, bool isArm64)
     {
         if (assetNames == null || assetNames.Count == 0) return -1;
-        int best = 0;
+        int best = -1;
         int bestScore = int.MinValue;
         for (int i = 0; i < assetNames.Count; i++)
         {
+            if (!MatchesArchitecture(assetNames[i], isArm64)) continue;
             int s = Score(assetNames[i], vendor, isArm64);
             if (s > bestScore)
             {
@@ -23,6 +24,16 @@ public static class BackendAssetSelector
             }
         }
         return best;
+    }
+
+    public static bool MatchesArchitecture(string name, bool isArm64)
+    {
+        var n = name.ToLowerInvariant();
+        if (n.Contains("s390x") || n.Contains("ppc64") || n.Contains("riscv") || n.Contains("-x86-"))
+            return false;
+        if (n.Contains("arm64") || n.Contains("aarch64")) return isArm64;
+        if (n.Contains("x64") || n.Contains("amd64") || n.Contains("x86_64")) return !isArm64;
+        return true;
     }
 
     public static int Score(string assetName, GpuVendor vendor, bool isArm64)
@@ -73,6 +84,7 @@ public static class BackendAssetSelector
 
     private static int CpuSubRank(string n)
     {
+        if (n.Contains("openvino")) return -1;
         if (n.Contains("-cpu-") || n.Contains("-cpu.")) return 5;
         if (n.Contains("noavx")) return 0;
         if (n.Contains("avx512")) return 3;

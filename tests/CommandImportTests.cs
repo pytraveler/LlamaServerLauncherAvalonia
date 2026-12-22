@@ -61,6 +61,12 @@ public static class CommandImportTests
         h.Check("and a quoted model path survives its spaces",
             quoted.Tokens.Contains("C:\\models\\a b.gguf"), string.Join(" ", quoted.Tokens));
 
+        var linux = CommandImport.FromText("/opt/bin/llama-server -m /data/a.gguf --shard /disk2/b.gguf --shard /disk3/c.gguf");
+        var config = ServerConfigurationExtensions.ParseFromTokens(linux.Tokens.ToList());
+        h.Check("absolute Linux command with shards", linux.ExecutablePath == "/opt/bin/llama-server"
+            && config?.ModelPath == "/data/a.gguf" && CommandLineBuilder.ExtraShards(config).SequenceEqual(
+                new[] { "/disk2/b.gguf", "/disk3/c.gguf" }), linux.ExecutablePath ?? "null");
+
         var relative = CommandImport.FromText("./llama-server -m a.gguf");
         h.Check("a relative program path is not worth importing",
             relative.ExecutablePath == null && relative.HasCommand, relative.ExecutablePath ?? "null");

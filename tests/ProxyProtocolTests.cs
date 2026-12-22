@@ -153,7 +153,7 @@ public static class ProxyProtocolTests
         {
             "/chat/completions", "/v1/responses", "/responses", "/v1/messages", "/v1/messages/count_tokens",
             "/embeddings", "/embedding", "/v1/reranking", "/reranking",
-            "/v1/audio/transcriptions", "/audio/transcriptions", "/tts", "/v1/systemone",
+            "/v1/audio/transcriptions", "/audio/transcriptions", "/v1/audio/speech", "/audio/speech", "/tts", "/v1/systemone",
             "/tokenize", "/detokenize", "/apply-template",
             "/v1/chat/completions/input_tokens", "/v1/responses/input_tokens",
         })

@@ -63,7 +63,7 @@ public static class VramEstimator
 
     public static VramEstimate? Estimate(GgufModelInfo? info, VramRequest request)
     {
-        if (info?.Tensors is not GgufTensorSummary tensors) return null;
+        if (info?.Tensors is not GgufTensorSummary tensors || tensors.HasUnknownTypes || !info.IsSplitComplete) return null;
         int blocks = tensors.BlockCount;
         if (blocks <= 0) return null;
 
@@ -374,6 +374,7 @@ public static class VramEstimator
             "f32" => (1, 4),
             "f16" => (1, 2),
             "bf16" => (1, 2),
+            "f8_e4m3" => (1, 1),
             "q8_0" => (32, 34),
             "q5_0" => (32, 22),
             "q5_1" => (32, 24),

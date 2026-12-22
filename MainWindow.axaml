@@ -447,6 +447,8 @@
                                                 AcceptsReturn="True" TextWrapping="Wrap" PlaceholderText="{Binding CustomArgumentsPlaceholder}" ToolTip.Tip="{Binding Localized.TooltipCustomArguments}"
                                                 LostFocus="CustomArgumentsTextBox_LostFocus" KeyDown="CustomArgumentsTextBox_KeyDown"/>
                                     </ScrollViewer>
+                                    <TextBlock Text="{Binding Localized.ShardPathRequired}" IsVisible="{Binding HasMissingShardPath}"
+                                               Foreground="{DynamicResource WarningForegroundBrush}" FontSize="11" Margin="0,4,0,0" TextWrapping="Wrap"/>
                                     <ItemsControl ItemsSource="{Binding CustomArgumentItems}" Margin="0,10,0,0">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
@@ -458,9 +460,10 @@
                                                 <ToggleButton IsChecked="{Binding IsEnabled}"
                                                               Margin="0,0,5,5"
                                                               Padding="8,4"
+                                                              ToolTip.Tip="{Binding ShardTooltip}"
                                                               Tapped="CustomArgumentToggleTapped"
                                                               RightTapped="CustomArgumentToggleRightTapped">
-                                                    <TextBlock Text="{Binding Name}"/>
+                                                    <TextBlock Text="{Binding DisplayName}" MaxWidth="300" TextTrimming="CharacterEllipsis"/>
                                                 </ToggleButton>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>

@@ -39,7 +39,7 @@ public static class ProxyProtocol
         "/v1/responses", "/responses", "/v1/messages", "/infill",
         "/v1/embeddings", "/embeddings", "/embedding",
         "/v1/rerank", "/rerank", "/v1/reranking", "/reranking",
-        "/v1/audio/transcriptions", "/audio/transcriptions", "/tts", "/v1/systemone",
+        "/v1/audio/transcriptions", "/audio/transcriptions", "/tts", "/v1/audio/speech", "/audio/speech", "/v1/systemone",
         "/tokenize", "/detokenize", "/apply-template",
         "/v1/chat/completions/input_tokens", "/chat/completions/input_tokens",
         "/v1/responses/input_tokens", "/responses/input_tokens", "/v1/messages/count_tokens",

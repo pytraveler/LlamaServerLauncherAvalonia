@@ -108,6 +108,47 @@ public static class CommandLineTests
     private static void Build(Harness h)
     {
         h.Section("CommandLineBuilder.Build");
+        var emptyShards = new ServerConfiguration { CustomArguments = "--shard --shard --ple --no-warmup" };
+        var cleanCommand = CommandLineBuilder.Build(emptyShards);
+        h.Check("empty shards require a path", CommandLineBuilder.HasMissingShardPath(emptyShards), cleanCommand);
+        h.Check("empty shards never reach the command", !cleanCommand.Contains("--shard")
+            && !cleanCommand.Contains("--ple") && cleanCommand.Contains("--no-warmup"), cleanCommand);
+        emptyShards.CustomArguments = "--ple \"\" --shard \"D:\\parts with spaces\\part.gguf\"";
+        h.Check("empty alias preserves next shard", CommandLineBuilder.HasMissingShardPath(emptyShards)
+            && CommandLineBuilder.ExtraShards(emptyShards).Single() == @"D:\parts with spaces\part.gguf", "ok");
+        emptyShards.CustomArgumentToggleStates["--ple"] = false;
+        h.Check("disabled empty shard is ignored", !CommandLineBuilder.HasMissingShardPath(emptyShards), "ok");
+        emptyShards.ModelPath = "main.gguf";
+        var picked = CommandLineBuilder.ShardArguments(emptyShards, "--shard", new[]
+            { "main.gguf", @"D:\parts with spaces\part.gguf", "b 2.gguf", "b 2.gguf", "c.gguf" });
+        var selection = string.Join(" ", picked);
+        h.Check("picker excludes main file and existing shards", selection == "--shard \"b 2.gguf\" --shard \"c.gguf\"", selection);
+        h.Check("cancel adds no flags", !CommandLineBuilder.ShardArguments(emptyShards, "--ple", System.Array.Empty<string>()).Any(), "ok");
+        h.Check("empty last shard", CommandLineBuilder.HasMissingShardPath(new ServerConfiguration { CustomArguments = "--shard a.gguf --shard" }), "ok");
+        const string shardArgs = @"--shard ""C:\temp new\r.gguf"" --shard E:\next.gguf,x.gguf --ple y.gguf";
+        var parts = ServerConfigurationExtensions.ParseFromCommandLine(shardArgs)!;
+        var rebuilt = CommandLineBuilder.Build(parts);
+        h.Check("repeated shards keep order and Windows paths", rebuilt.Contains(shardArgs), rebuilt);
+        h.Check("all shard paths", CommandLineBuilder.ExtraShards(parts).SequenceEqual(
+            new[] { @"C:\temp new\r.gguf", @"E:\next.gguf", "x.gguf", "y.gguf" }), parts.CustomArguments);
+        var savedParts = System.Text.Json.JsonSerializer.Deserialize<ServerConfiguration>(
+            System.Text.Json.JsonSerializer.Serialize(parts))!;
+        h.Check("script export after saving", CommandLineBuilder.BuildFullCommand(savedParts).Contains(shardArgs), savedParts.CustomArguments);
+        savedParts.CustomArgumentToggleStates["--shard#2"] = false;
+        var toggled = CommandLineBuilder.Build(savedParts);
+        h.Check("toggle second shard", !toggled.Contains("next.gguf") && toggled.Contains("r.gguf") && toggled.Contains("y.gguf"), toggled);
+        h.Check("profile diff sees disabled shard", ConfigurationDiff.Build(parts, savedParts).Any(c => c.PropertyName == "CustomArguments"), "ok");
+        h.Check("missing paths skip disabled shards", ReferencedPathScanner.FindMissing(savedParts,
+            new ReferencedPathProbe { FileExists = _ => false }).Count(p => p.Label == "--shard") == 2, "ok");
+        var tools = new ServerConfiguration { Host = "127.0.0.1", CustomArguments = "--tools all --draft-max 3 --fork-option" };
+        h.Check("tools on loopback", !CommandLineBuilder.NeedsToolApiKey(tools), "ok");
+        tools.Host = "127.0.0.1,0.0.0.0";
+        if (string.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable("LLAMA_API_KEY")))
+            h.Check("tools on mixed hosts", CommandLineBuilder.NeedsToolApiKey(tools), "ok");
+        tools.ApiKey = "test";
+        h.Check("key configured", !CommandLineBuilder.NeedsToolApiKey(tools), "ok");
+        h.Check("only known removed options trigger a warning", CommandLineBuilder.ObsoleteArguments(tools, new()).SequenceEqual(new[] { "--draft-max" }), "ok");
+        h.Check("fork supports old option", CommandLineBuilder.ObsoleteArguments(tools, new() { "--draft-max" }).Count == 0, "ok");
 
         var cfg = new ServerConfiguration
         {
@@ -364,6 +405,10 @@ public static class CommandLineTests
     private static void SpecAndDraft(Harness h)
     {
         h.Section("CommandLineBuilder speculative-decoding args");
+        var list = new ServerConfiguration { SpecType = "draft-mtp,ngram-simple" };
+        var accepted = CommandLineBuilder.Build(list, new() { "--spec-type" }, new() { "draft-mtp", "ngram-simple" });
+        h.Check("all spec methods supported", accepted.Contains("--spec-type draft-mtp,ngram-simple"), accepted);
+        h.Check("one unsupported spec method", !CommandLineBuilder.Build(list, null, new() { "draft-mtp" }).Contains("--spec-type"), "ok");
 
         var spec = CommandLineBuilder.Build(new ServerConfiguration { SpecType = "draft" });
         h.Check("spec-type emitted", spec.Contains("--spec-type draft"), spec);

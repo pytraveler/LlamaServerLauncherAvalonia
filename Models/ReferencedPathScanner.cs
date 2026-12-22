@@ -57,6 +57,10 @@ public static class ReferencedPathScanner
         AddIfFileMissing(missing, probe, "MMProj", CustomValueFor(custom, "MmprojPath") ?? config.MmprojPath);
         AddIfFileMissing(missing, probe, "SpecDraftModel", CustomValueFor(custom, "SpecDraftModel") ?? config.SpecDraftModel);
 
+        foreach (var shard in CommandLineBuilder.ExtraShards(config))
+            if (!probe.FileExists(shard))
+                missing.Add(new ReferencedPath { Label = "--shard", Path = shard });
+
         foreach (var flag in ExtraPathFlags)
         {
             if (!custom.TryGetValue(flag, out var value) || string.IsNullOrWhiteSpace(value))
@@ -147,7 +151,7 @@ public static class ReferencedPathScanner
 
     private static bool IsRooted(string path)
     {
-        try { return System.IO.Path.IsPathRooted(path); }
+        try { return CommandLineParser.IsAbsolutePath(path); }
         catch { return false; }
     }
 }

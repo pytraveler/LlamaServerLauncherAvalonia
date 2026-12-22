@@ -322,7 +322,9 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         new LanguageOption { Code = "ru", Name = "Русский" }
     };
 
-    private List<string> _cacheTypeOptions = new() { "", "f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1", "turbo2", "turbo3", "turbo4" };
+    private static readonly string[] FallbackCacheTypes = LlamaArgumentRegistry.GetDefinition("--cache-type-k")!.AllowedValues!
+        .Concat(new[] { "turbo2", "turbo3", "turbo4" }).ToArray();
+    private List<string> _cacheTypeOptions = FallbackCacheTypes.Prepend("").ToList();
     private List<string> _validCacheTypeValues = new(); // only values from help, for command line validation
     private bool _suppressCacheTypeKChange;
     private bool _suppressCacheTypeVChange;
@@ -986,8 +988,11 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
     private bool _isDockerAvailable;
     private HashSet<string>? _supportedFlags;
     private string _lastCheckedExePath = "";
+    private DateTime _lastCheckedExeWriteUtc;
+    private int _helpRequest;
     private string _lastHelpText = "";
-    private List<string> _specTypeOptions = new() { "", "none", "draft-simple", "draft-mtp" };
+    private static readonly string[] FallbackSpecTypes = LlamaArgumentRegistry.GetDefinition("--spec-type")!.AllowedValues!.ToArray();
+    private List<string> _specTypeOptions = FallbackSpecTypes.Prepend("").ToList();
     private List<string> _validSpecTypeValues = new(); // only values from help, for command line validation
     private bool _suppressSpecTypeChange; // prevents ComboBox from resetting SpecType during ItemsSource rebuild
     private bool _autoRestart;
@@ -1864,12 +1869,7 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         ParseCustomArguments();
         if (settings.CustomArgumentToggleStates != null && settings.CustomArgumentToggleStates.Count > 0)
         {
-            foreach (var item in CustomArgumentItems)
-            {
-                if (settings.CustomArgumentToggleStates.TryGetValue(item.Name, out var enabled))
-                    item.IsEnabled = enabled;
-            }
-            RebuildCustomArgumentsFromToggles();
+            ApplyToggleStates(settings.CustomArgumentToggleStates);
         }
         _isInitializing = false;
         _recentValues = settings.RecentValuesHistory ?? new Dictionary<string, List<string>>();
@@ -1899,20 +1899,7 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         }
         _cachedLlamaReleasesTimestamp = settings.CachedLlamaReleasesTimestamp;
 
-        if (_llamaUpdateCheckEnabled && _cachedLlamaReleases.Count > 0 && !string.IsNullOrEmpty(_llamaCppInstalledTag))
-        {
-            var latestCached = _cachedLlamaReleases[0];
-            if (latestCached.Tag != _llamaCppInstalledTag)
-            {
-                IsLlamaUpdateAvailable = true;
-                CacheReleaseBody(latestCached.Tag, latestCached.Body);
-                var cleaned = CleanReleaseBody(latestCached.Body);
-                var desc = cleaned.Length > 300 ? cleaned[..300] + "..." : cleaned;
-                var currentVersionStr = string.Format(LocalizedStrings.GetString("CurrentVersionTooltip"), _llamaCppInstalledTag);
-                LlamaUpdateTooltip = $"{currentVersionStr}\n\n{latestCached.Tag}\n{latestCached.PublishedAt:yyyy-MM-dd HH:mm}\n{desc}";
-            }
-        }
-
+        RefreshLlamaUpdate();
         ApplyTheme();
 
         _logStreamPort = settings.LogStreamPort > 0 ? settings.LogStreamPort : 5872;
@@ -2426,6 +2413,8 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
             if (_executablePath != value)
             {
                 _executablePath = value;
+                if (_optimizationWindow?.DataContext is OptimizationViewModel optimizer)
+                    optimizer.ServerExePath = OptimizerServerPath;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(CanStartServer));
                 OnPropertyChanged(nameof(HasUnsavedChanges));
@@ -2654,8 +2643,13 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         RefreshVramPlan();
     }
 
+    private string[] _extraShards = Array.Empty<string>();
+    private int _modelReadId;
+
     private void RefreshModelInfo()
     {
+        var id = ++_modelReadId;
+        var shards = _extraShards;
         string path = _modelPath;
         if (string.IsNullOrWhiteSpace(path)
             || !path.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase)
@@ -2666,10 +2660,10 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         }
         _ = Task.Run(() =>
         {
-            var info = GgufMetadataService.TryReadDetailed(path);
+            var info = GgufMetadataService.TryReadDetailed(path, shards);
             Dispatcher.UIThread.Post(() =>
             {
-                if (_modelPath == path) SetModelInfo(info);
+                if (_modelReadId == id && _modelPath == path) SetModelInfo(info);
             });
         });
     }
@@ -4518,7 +4512,7 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
 
     public bool HasUnsupportedSpecType => !string.IsNullOrEmpty(SpecType)
         && SpecType != "none"
-        && (!IsSpecTypeSupported || !_validSpecTypeValues.Contains(SpecType));
+        && (!IsSpecTypeSupported || (_validSpecTypeValues.Count > 0 && !CommandLineBuilder.SupportsSpecTypes(SpecType, _validSpecTypeValues)));
 
     private static readonly Avalonia.Media.IBrush _warningBrush =
         new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb(255, 165, 0)); // Orange
@@ -4737,9 +4731,12 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
 
     public async Task RefreshSupportedFlagsAsync(bool force = false)
     {
+        int request = ++_helpRequest;
+        if (force && _optimizationWindow?.DataContext is OptimizationViewModel optimizer)
+            _ = optimizer.RefreshNoMmapSupportAsync();
         try
         {
-            var exePath = ExecutablePath;
+            var exePath = LlamaServerService.ResolveExecutablePath(ExecutablePath) ?? ExecutablePath;
             if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath))
             {
                 var defaultPath = _downloadService.GetDefaultLlamaServerPath();
@@ -4760,10 +4757,12 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
                 return;
             }
 
-            if (!force && exePath == _lastCheckedExePath && _supportedFlags != null)
+            var stamp = File.GetLastWriteTimeUtc(exePath);
+            if (!force && exePath == _lastCheckedExePath && stamp == _lastCheckedExeWriteUtc && _supportedFlags != null)
                 return;
 
             var probe = await LlamaHelpParserService.ProbeHelpAsync(exePath);
+            if (request != _helpRequest) return;
             if (probe.Success)
             {
                 _supportedFlags = probe.Parsed!.Flags;
@@ -4790,6 +4789,7 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
                 _lastHelpText = "";
             }
             _lastCheckedExePath = exePath;
+            _lastCheckedExeWriteUtc = stamp;
             UpdateFeatureSupportProperties();
             UpdateSpecTypeOptions();
             UpdateCacheTypeOptions();
@@ -4797,8 +4797,14 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         }
         catch (Exception ex)
         {
+            if (request != _helpRequest) return;
             _logService.Error($"[FlagFilter] RefreshSupportedFlagsAsync threw: {ex}");
             _supportedFlags = null;
+            _lastHelpText = "";
+            UpdateFeatureSupportProperties();
+            UpdateSpecTypeOptions();
+            UpdateCacheTypeOptions();
+            UpdateCurrentCommand();
         }
     }
 
@@ -4861,7 +4867,7 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         }
         else if (string.IsNullOrEmpty(_lastHelpText))
         {
-            desiredOptions.AddRange(new[] { "none", "draft-simple", "draft-mtp" });
+            desiredOptions.AddRange(FallbackSpecTypes);
         }
 
         if (!string.IsNullOrEmpty(_specType) && !desiredOptions.Contains(_specType))
@@ -4926,7 +4932,7 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         }
         else if (string.IsNullOrEmpty(_lastHelpText))
         {
-            desiredOptions.AddRange(new[] { "f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1", "turbo2", "turbo3", "turbo4" });
+            desiredOptions.AddRange(FallbackCacheTypes);
         }
 
         if (!string.IsNullOrEmpty(_cacheTypeK) && !desiredOptions.Contains(_cacheTypeK))
@@ -5018,9 +5024,9 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
                 _customArguments = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(HasUnsavedChanges));
-                UpdateCurrentCommand();
                 if (!_isUpdatingCustomArguments)
                     UpdateCustomArgumentTogglesFromText();
+                UpdateCurrentCommand();
             }
         }
     }
@@ -5348,6 +5354,7 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
     public bool HasAnyRunningInstances => RunningInstances.Any(i => i.IsRunning);
     public bool HasAnyInstances => RunningInstances.Count > 0;
     public bool HasCustomArgumentItems => CustomArgumentItems.Count > 0;
+    public bool HasMissingShardPath { get; private set; }
 
     public event Action? RequestTrayMenuRebuild;
 
@@ -5390,6 +5397,18 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
     private void UpdateCurrentCommand()
     {
         var config = GetCurrentConfig();
+        var missingPath = CommandLineBuilder.HasMissingShardPath(config);
+        if (HasMissingShardPath != missingPath)
+        {
+            HasMissingShardPath = missingPath;
+            OnPropertyChanged(nameof(HasMissingShardPath));
+        }
+        var shards = CommandLineBuilder.ExtraShards(config).ToArray();
+        if (!_extraShards.SequenceEqual(shards))
+        {
+            _extraShards = shards;
+            RefreshModelInfo();
+        }
         CurrentCommand = FullCommand(config);
         OnPropertyChanged(nameof(ShowMcpJinjaWarning));
         RefreshVramPlan(config);
@@ -5666,21 +5685,24 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         }
 
         var allArgs = LlamaHelpParserService.ParseArgumentDescriptions(_lastHelpText);
+        if (_supportedFlags.Contains("--shard"))
+            foreach (var arg in allArgs.Where(a => a.PrimaryFlag == "--ple" && a.AllFlags.Contains("--shard")))
+                arg.PrimaryFlag = "--shard";
 
         var existingCustomArgs = new HashSet<string>(CustomArgumentItems.Select(x => x.Name), StringComparer.OrdinalIgnoreCase);
         var knownFlags = new HashSet<string>(ServerConfiguration.KnownArguments.Keys, StringComparer.OrdinalIgnoreCase);
         var excludedFlags = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "-h", "--help", "--version", "--license", "--usage",
-            "--cache-list", "--completion-bash", "--list-devices"
+            "--cache-list", "--completion-bash", "--list-devices", "--ui-agent"
         };
 
         var filtered = allArgs
             .Where(a => _supportedFlags.Contains(a.PrimaryFlag))
             .Where(a => !knownFlags.Contains(a.PrimaryFlag))
-            .Where(a => !existingCustomArgs.Contains(a.PrimaryFlag))
+            .Where(a => CommandLineBuilder.IsShardFlag(a.PrimaryFlag) || !existingCustomArgs.Contains(a.PrimaryFlag))
             .Where(a => !a.AllFlags.Any(f => knownFlags.Contains(f)))
-            .Where(a => !a.AllFlags.Any(f => existingCustomArgs.Contains(f)))
+            .Where(a => CommandLineBuilder.IsShardFlag(a.PrimaryFlag) || !a.AllFlags.Any(f => existingCustomArgs.Contains(f)))
             .Where(a => !excludedFlags.Contains(a.PrimaryFlag))
             .Where(a => !a.AllFlags.Any(f => excludedFlags.Contains(f)))
             .ToList();
@@ -5700,12 +5722,36 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         var additions = new List<string>();
         foreach (var item in selected)
         {
-            if (!string.IsNullOrEmpty(item.DefaultValue))
+            if (CommandLineBuilder.IsShardFlag(item.PrimaryFlag))
+            {
+                var files = await WindowsFileDialogs.OpenFileDialogAsync(
+                    LocalizedStrings.GetString("SelectGgufShards"),
+                    new[] { ("GGUF", new[] { "*.gguf" }) }, allowMultiple: true);
+                if (files == null || files.Length == 0) continue;
+                if (files.Any(path => path.Contains(',')))
+                {
+                    Toasts.ShowError(LocalizedStrings.GetString("ShardPathComma"));
+                    continue;
+                }
+                var shards = CommandLineBuilder.ShardArguments(GetCurrentConfig(), item.PrimaryFlag, files).ToList();
+                if (shards.Count == 0)
+                    Toasts.ShowNeutral(LocalizedStrings.GetString("ShardAlreadyAdded"));
+                else if (HasMissingShardPath)
+                {
+                    foreach (var empty in CustomArgumentItems.Where(x => x.IsEnabled && x.IsEmptyShard).ToList())
+                        CustomArgumentItems.Remove(empty);
+                    _originalCustomArguments = string.Join(" ", CustomArgumentItems.Select(x => x.OriginalArg));
+                    RebuildCustomArgumentsFromToggles();
+                }
+                additions.AddRange(shards);
+            }
+            else if (!string.IsNullOrEmpty(item.DefaultValue))
                 additions.Add($"{item.PrimaryFlag} {item.DefaultValue}");
             else
                 additions.Add(item.PrimaryFlag);
         }
 
+        if (additions.Count == 0) return;
         var newArgs = string.Join(" ", additions);
         if (!string.IsNullOrWhiteSpace(CustomArguments))
             CustomArguments = CustomArguments.Trim() + " " + newArgs;
@@ -5714,6 +5760,10 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
 
         ParseAndUpdateCustomArguments();
     }
+
+    private string OptimizerServerPath => string.IsNullOrWhiteSpace(ExecutablePath)
+        ? _downloadService.GetDefaultLlamaServerPath() ?? ""
+        : ExecutablePath;
 
     public void OpenOptimizer()
     {
@@ -5725,7 +5775,7 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         }
 
         var vm = new OptimizationViewModel(
-            ModelPath, ExecutablePath, ApplyOptimizationResult, _logService,
+            ModelPath, OptimizerServerPath, ApplyOptimizationResult, _logService,
             contextSize: ContextSize, cacheTypeK: CacheTypeK, cacheTypeV: CacheTypeV, mmprojPath: MmprojPath);
         var win = new LlamaServerLauncher.OptimizationWindow();
         win.SetViewModel(vm, DialogGeometryDict);
@@ -6389,9 +6439,8 @@ private void LoadConfigToUI(ServerConfiguration config)
             : TokenizeArgs(_customArguments.Trim());
         var currPairs = ParseTokensToArgPairs(currTokens);
 
-        var currNames = new HashSet<string>();
-        foreach (var pair in currPairs)
-            currNames.Add(pair.Name);
+        var currNames = currPairs.Select(pair => CommandLineBuilder.IsShardFlag(pair.Name) ? pair.OriginalArg : pair.Name)
+            .ToHashSet();
 
         CustomArgumentItems.Clear();
 
@@ -6412,7 +6461,7 @@ private void LoadConfigToUI(ServerConfiguration config)
             var origPairs = ParseTokensToArgPairs(origTokens);
             foreach (var origPair in origPairs)
             {
-                if (!currNames.Contains(origPair.Name))
+                if (!currNames.Contains(CommandLineBuilder.IsShardFlag(origPair.Name) ? origPair.OriginalArg : origPair.Name))
                 {
                     CustomArgumentItems.Add(new CustomArgumentItem
                     {
@@ -6653,6 +6702,11 @@ public void RebuildCustomArgumentsFromToggles()
 
         foreach (var origPair in origPairs)
         {
+            if (CommandLineBuilder.IsShardFlag(origPair.Name))
+            {
+                if (!currPairs.Any(cp => cp.OriginalArg == origPair.OriginalArg)) merged.Add(origPair);
+                continue;
+            }
             int matchIdx = -1;
             for (int j = 0; j < currPairs.Count; j++)
             {
@@ -6689,7 +6743,8 @@ public void RebuildCustomArgumentsFromToggles()
 
         foreach (var pair in merged)
         {
-            bool isInCurrentText = currPairs.Any(cp => cp.Name == pair.Name);
+            bool isInCurrentText = currPairs.Any(cp => CommandLineBuilder.IsShardFlag(pair.Name)
+                ? cp.OriginalArg == pair.OriginalArg : cp.Name == pair.Name);
             var item = new CustomArgumentItem
             {
                 Name = pair.Name,
@@ -6754,9 +6809,11 @@ public void RebuildCustomArgumentsFromToggles()
 
     public void ApplyToggleStates(Dictionary<string, bool> states)
     {
+        var counts = new Dictionary<string, int>();
         foreach (var item in CustomArgumentItems)
         {
-            if (states.TryGetValue(item.Name, out var enabled))
+            var key = CommandLineBuilder.ToggleKey(item.Name, counts);
+            if (states.TryGetValue(key, out var enabled) || states.TryGetValue(item.Name, out enabled))
                 item.IsEnabled = enabled;
         }
         RebuildCustomArgumentsFromToggles();
@@ -6765,8 +6822,9 @@ public void RebuildCustomArgumentsFromToggles()
     public Dictionary<string, bool> GetToggleStates()
     {
         var states = new Dictionary<string, bool>();
+        var counts = new Dictionary<string, int>();
         foreach (var item in CustomArgumentItems)
-            states[item.Name] = item.IsEnabled;
+            states[CommandLineBuilder.ToggleKey(item.Name, counts)] = item.IsEnabled;
         return states;
     }
 
@@ -6835,6 +6893,7 @@ public void RebuildCustomArgumentsFromToggles()
         {
             DismissServerStartError();
             var config = GetCurrentConfig();
+            if (!ValidateShardPaths(config)) return;
 
             if (!config.RunInDocker)
             {
@@ -7221,11 +7280,53 @@ public void RebuildCustomArgumentsFromToggles()
             await _selectedInstance.StopAsync();
     }
 
+    private async Task<(HashSet<string>? Flags, List<string>? Spec, List<string>? Cache)> LaunchOptionsAsync(
+        ServerConfiguration config, string profileName)
+    {
+        if (config.RunInDocker) return (_supportedFlags, _validSpecTypeValues, _validCacheTypeValues);
+        var path = LlamaServerService.ResolveExecutablePath(config.ExecutablePath);
+        if (path == null) return (null, null, null);
+
+        var flags = _supportedFlags;
+        var spec = _validSpecTypeValues;
+        var cache = _validCacheTypeValues;
+        if (flags == null || path != _lastCheckedExePath || File.GetLastWriteTimeUtc(path) != _lastCheckedExeWriteUtc)
+        {
+            var help = await LlamaHelpParserService.GetSupportedFlagsWithHelpAsync(path);
+            if (help == null) return (null, null, null);
+            flags = help.Flags;
+            spec = LlamaHelpParserService.ParseSpecTypeValues(help.HelpText);
+            cache = LlamaHelpParserService.ParseCacheTypeValues(help.HelpText);
+        }
+
+        void Warn(string message)
+        {
+            _logService.Warning($"[{profileName}] {message}");
+            Toasts.ShowNeutral(message, 10000);
+        }
+
+        if (flags.Contains("--allow-unauthenticated-tools") && CommandLineBuilder.NeedsToolApiKey(config))
+            Warn(LocalizedStrings.GetString("ToolsRequireKey"));
+        var obsolete = CommandLineBuilder.ObsoleteArguments(config, flags);
+        if (obsolete.Count > 0)
+            Warn(string.Format(LocalizedStrings.GetString("ObsoleteArguments"), string.Join(", ", obsolete)));
+        return (flags, spec, cache);
+    }
+
+    private bool ValidateShardPaths(ServerConfiguration config)
+    {
+        if (!CommandLineBuilder.HasMissingShardPath(config)) return true;
+        Toasts.ShowError(Localized.ShardPathRequired);
+        _logService.Warning(Localized.ShardPathRequired);
+        return false;
+    }
+
     private async Task RestartServerAsync()
     {
         if (_selectedInstance != null)
         {
             var config = GetCurrentConfig();
+            if (!ValidateShardPaths(config)) return;
             if (!config.RunInDocker && string.IsNullOrEmpty(config.ExecutablePath))
             {
                 var defaultPath = _downloadService.GetDefaultLlamaServerPath();
@@ -7234,8 +7335,10 @@ public void RebuildCustomArgumentsFromToggles()
             }
             config.McpConfigPath = _mcpConfigService.Materialize(config, _selectedInstance.ProfileName) ?? string.Empty;
 
-            _selectedInstance.UpdateConfiguration(config);
-            await _selectedInstance.RestartAsync(_supportedFlags, _validSpecTypeValues, _validCacheTypeValues);
+            var instance = _selectedInstance;
+            var options = await LaunchOptionsAsync(config, instance.ProfileName);
+            instance.UpdateConfiguration(config);
+            await instance.RestartAsync(options.Flags, options.Spec, options.Cache);
         }
     }
 
@@ -7262,6 +7365,7 @@ public void RebuildCustomArgumentsFromToggles()
                 return false;
             }
 
+            if (!ValidateShardPaths(config)) return false;
             var existingFailed = RunningInstances.FirstOrDefault(i => i.ProfileName == profileName);
             if (existingFailed != null)
                 RemoveInstance(existingFailed);
@@ -7321,7 +7425,8 @@ public void RebuildCustomArgumentsFromToggles()
             {
                 await FreeComfyUiIfEnabledAsync();
 
-                await instance.StartAsync(_supportedFlags, _validSpecTypeValues, _validCacheTypeValues);
+                var options = await LaunchOptionsAsync(config, profileName);
+                await instance.StartAsync(options.Flags, options.Spec, options.Cache);
 
                 if (instance.IsRunning)
                 {
@@ -8549,11 +8654,7 @@ public void RebuildCustomArgumentsFromToggles()
                 await SaveSettingsAsync();
             }
 
-            if (_llamaUpdateCheckEnabled && _cachedLlamaReleases.Count > 0)
-            {
-                var latestCachedTag = _cachedLlamaReleases[0].Tag;
-                IsLlamaUpdateAvailable = latestCachedTag != _llamaCppInstalledTag;
-            }
+            RefreshLlamaUpdate();
         }
         catch { }
     }
@@ -8618,7 +8719,8 @@ public void RebuildCustomArgumentsFromToggles()
             _logService.Log(LogLevel.Info, $"Checking for llama.cpp updates on GitHub (interval: {_llamaUpdateCheckInterval} min)...");
             var releases = await _downloadService.GetLatestReleasesAsync(10);
             bool cacheChanged = releases.Count != _cachedLlamaReleases.Count
-                || (releases.Count > 0 && _cachedLlamaReleases.Count > 0 && releases[0].Tag != _cachedLlamaReleases[0].Tag);
+                || releases.Where((r, i) => r.Tag != _cachedLlamaReleases[i].Tag
+                    || r.Assets.Count != _cachedLlamaReleases[i].Assets.Count).Any();
 
             _cachedLlamaReleases.Clear();
             foreach (var r in releases)
@@ -8628,27 +8730,32 @@ public void RebuildCustomArgumentsFromToggles()
             if (cacheChanged)
                 await SaveSettingsAsync();
 
-            if (_cachedLlamaReleases.Count > 0)
-            {
-                var release = _cachedLlamaReleases[0];
-                if (release.Tag != _llamaCppInstalledTag)
-                {
-                    IsLlamaUpdateAvailable = true;
-                    CacheReleaseBody(release.Tag, release.Body);
-                    var cleaned = CleanReleaseBody(release.Body);
-                    var desc = cleaned.Length > 300 ? cleaned[..300] + "..." : cleaned;
-                    var currentVersionStr = string.Format(LocalizedStrings.GetString("CurrentVersionTooltip"), _llamaCppInstalledTag);
-                    LlamaUpdateTooltip = $"{currentVersionStr}\n\n{release.Tag}\n{release.PublishedAt:yyyy-MM-dd HH:mm}\n{desc}";
-                }
-            }
+            RefreshLlamaUpdate();
         }
         catch { }
+    }
+
+    private void RefreshLlamaUpdate()
+    {
+        var release = _llamaUpdateCheckEnabled && !string.IsNullOrEmpty(_llamaCppInstalledTag)
+            ? _downloadService.LatestBuild(_cachedLlamaReleases, _llamaCppInstalledTag) : null;
+        IsLlamaUpdateAvailable = release != null;
+        if (release == null)
+        {
+            LlamaUpdateTooltip = "";
+            return;
+        }
+        CacheReleaseBody(release.Tag, release.Body);
+        var cleaned = CleanReleaseBody(release.Body);
+        var desc = cleaned.Length > 300 ? cleaned[..300] + "..." : cleaned;
+        var current = string.Format(LocalizedStrings.GetString("CurrentVersionTooltip"), _llamaCppInstalledTag);
+        LlamaUpdateTooltip = $"{current}\n\n{release.Tag}\n{release.PublishedAt:yyyy-MM-dd HH:mm}\n{desc}";
     }
 
     public void UpdateInstalledTag(string tag)
     {
         _llamaCppInstalledTag = tag;
-        IsLlamaUpdateAvailable = _cachedLlamaReleases.Count > 0 && _cachedLlamaReleases[0].Tag != tag;
+        RefreshLlamaUpdate();
         OnPropertyChanged(nameof(CanStartServer));
         OnPropertyChanged(nameof(ShowLlamaUpdateButton));
         OnPropertyChanged(nameof(ShowLlamaDownloadButton));
@@ -9026,6 +9133,10 @@ public class CustomArgumentItem : INotifyPropertyChanged
     public string Name { get; set; } = "";
     public string? Value { get; set; }
     public string OriginalArg { get; set; } = "";
+    private string ShardPath => CommandLineBuilder.IsShardFlag(Name) ? OriginalArg[Name.Length..].Trim().Trim('"', '\'') : "";
+    public bool IsEmptyShard => CommandLineBuilder.IsShardFlag(Name) && string.IsNullOrWhiteSpace(ShardPath);
+    public string DisplayName => ShardPath.Length == 0 ? Name : $"{Name} {CommandLineParser.FileName(ShardPath.Split(',')[0])}";
+    public string? ShardTooltip => CommandLineBuilder.IsShardFlag(Name) ? OriginalArg : null;
 
     public bool IsEnabled
     {

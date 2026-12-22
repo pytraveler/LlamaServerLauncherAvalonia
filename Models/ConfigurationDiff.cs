@@ -157,7 +157,8 @@ public static class ConfigurationDiff
 
             var oldValue = property.GetValue(current);
             var newValue = property.GetValue(incoming);
-            if (SameValue(oldValue, newValue))
+            if (SameValue(oldValue, newValue) && (field.PropertyName != nameof(ServerConfiguration.CustomArguments)
+                || CommandLineBuilder.ExtraShards(current).SequenceEqual(CommandLineBuilder.ExtraShards(incoming))))
                 continue;
 
             changes.Add(new ConfigChange

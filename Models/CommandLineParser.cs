@@ -6,6 +6,16 @@ namespace LlamaServerLauncher.Models;
 
 public static class CommandLineParser
 {
+    public static bool IsAbsolutePath(string path) =>
+        System.IO.Path.IsPathRooted(path) || IsWindowsPath(path);
+
+    public static bool IsWindowsPath(string path) =>
+        (path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/')
+        || path.StartsWith(@"\\", StringComparison.Ordinal);
+
+    public static string FileName(string path) =>
+        System.IO.Path.GetFileName(IsWindowsPath(path) ? path.Replace('\\', '/') : path);
+
     public static bool IsFlag(string token)
     {
         if (string.IsNullOrEmpty(token) || token[0] != '-')
@@ -25,16 +35,40 @@ public static class CommandLineParser
     {
         if (string.IsNullOrEmpty(input)) return input;
 
-        var result = input
-            .Replace("\\t", "\t")
-            .Replace("\\n", "\n")
-            .Replace("\\r", "\r");
-
-        result = result.Replace("\\\\", "\\");
-
-        result = result.Replace("\t", " ").Replace("\n", " ").Replace("\r", " ");
-
-        return result;
+        var result = new StringBuilder(input.Length);
+        char quote = '\0';
+        bool path = false;
+        for (int i = 0; i < input.Length; i++)
+        {
+            char c = input[i];
+            if (c is '"' or '\'')
+            {
+                if (quote == '\0') quote = c;
+                else if (quote == c) { quote = '\0'; path = false; }
+            }
+            if (quote == '\0' && char.IsWhiteSpace(c)) path = false;
+            if (i + 2 < input.Length && char.IsAsciiLetter(c) && input[i + 1] == ':' && input[i + 2] is '\\' or '/')
+                path = true;
+            if (c == '\\' && i + 1 < input.Length)
+            {
+                if (input[i + 1] == '\\')
+                {
+                    if (i == 0 || char.IsWhiteSpace(input[i - 1]) || input[i - 1] is '"' or '\'')
+                    {
+                        path = true;
+                        result.Append('\\');
+                    }
+                    i++;
+                }
+                else if (!path && input[i + 1] is 't' or 'n' or 'r')
+                {
+                    c = ' ';
+                    i++;
+                }
+            }
+            result.Append(c is '\t' or '\r' or '\n' ? ' ' : c);
+        }
+        return result.ToString();
     }
 
     public static List<string> ParseArguments(string args)

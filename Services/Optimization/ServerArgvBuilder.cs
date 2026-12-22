@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
+using LlamaServerLauncher.Models;
 using LlamaServerLauncher.Models.Optimization;
 
 namespace LlamaServerLauncher.Services.Optimization;
@@ -10,7 +11,12 @@ public static class ServerArgvBuilder
 {
     public const string DefaultHost = "127.0.0.1";
 
-    public static List<string> Build(BenchArgs args, int port, string host = DefaultHost)
+    internal static string? ResolveNoMmapFlag(HashSet<string>? supportedFlags) =>
+        CommandLineBuilder.ResolveLoadModeFlag(supportedFlags)
+        ?? (supportedFlags?.Contains("--no-mmap") == true ? "--no-mmap" : null);
+
+    public static List<string> Build(BenchArgs args, int port, string host = DefaultHost,
+        bool noMmap = false, HashSet<string>? supportedFlags = null)
     {
         var a = new List<string>
         {
@@ -18,6 +24,23 @@ public static class ServerArgvBuilder
             "--host", host,
             "--port", port.ToString(),
         };
+
+        if (noMmap && ResolveNoMmapFlag(supportedFlags) is string flag)
+        {
+            a.Add(flag);
+            if (flag != "--no-mmap")
+                a.Add("none");
+        }
+        if (args.UseFit && supportedFlags != null)
+        {
+            var target = supportedFlags.Contains("--fit-target") ? "--fit-target"
+                : supportedFlags.Contains("-fitt") ? "-fitt" : null;
+            if (target != null)
+            {
+                a.Add(target);
+                a.Add(args.FitMarginMiB.ToString());
+            }
+        }
 
         if (args.CtxSize is { } c) { a.Add("-c"); a.Add(c.ToString()); }
         if (args.Threads is { } t) { a.Add("-t"); a.Add(t.ToString()); }

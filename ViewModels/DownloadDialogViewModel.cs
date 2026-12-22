@@ -476,21 +476,7 @@ public class DownloadDialogViewModel : INotifyPropertyChanged
 
             Dispatcher.UIThread.Post(() =>
             {
-                Releases.Clear();
-                foreach (var r in releases)
-                    Releases.Add(r);
-
-                if (!string.IsNullOrEmpty(preselectedTag))
-                {
-                    var match = Releases.Count > 0 ? Releases[0] : null;
-                    if (match != null)
-                        SelectedRelease = match;
-                }
-                else if (Releases.Count > 0)
-                {
-                    SelectedRelease = Releases[0];
-                }
-
+                PopulateReleasesList(releases, preselectedTag);
                 IsLoading = false;
                 StatusMessage = DescribeReleaseSource(_downloadService.LastReleaseFetch);
             });
@@ -527,17 +513,9 @@ public class DownloadDialogViewModel : INotifyPropertyChanged
         foreach (var r in releases)
             Releases.Add(r);
 
-        if (!string.IsNullOrEmpty(preselectedTag))
-        {
-            var match = Releases.FirstOrDefault(r => r.Tag == preselectedTag)
-                ?? (Releases.Count > 0 ? Releases[0] : null);
-            if (match != null)
-                SelectedRelease = match;
-        }
-        else if (Releases.Count > 0)
-        {
-            SelectedRelease = Releases[0];
-        }
+        SelectedRelease = Releases.FirstOrDefault(r => r.Tag == preselectedTag)
+            ?? _downloadService.LatestBuild(releases)
+            ?? Releases.FirstOrDefault();
     }
 
     private void PopulateAssets()
@@ -578,6 +556,18 @@ public class DownloadDialogViewModel : INotifyPropertyChanged
         try
         {
             var fresh = await _downloadService.GetReleaseByTagAsync(release.Tag, TimeSpan.FromMinutes(2));
+            var nightly = await _downloadService.ResolveNightlyAsync(fresh ?? release);
+            if (nightly != null)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (!ReferenceEquals(_selectedRelease, release)) return;
+                    var match = Releases.FirstOrDefault(r => r.Tag == nightly.Tag);
+                    if (match == null) Releases.Add(nightly);
+                    SelectedRelease = match ?? nightly;
+                });
+                return;
+            }
             if (fresh == null || fresh.Assets.Count <= release.Assets.Count) return;
 
             await Dispatcher.UIThread.InvokeAsync(() =>
@@ -613,7 +603,7 @@ public class DownloadDialogViewModel : INotifyPropertyChanged
 
         var names = AvailableAssets.Select(a => a.Name).ToList();
         var idx = BackendAssetSelector.PickBestIndex(names, _detectedVendor, IsArm64);
-        if (idx < 0) idx = 0;
+        if (idx < 0) return;
         SelectedAsset = AvailableAssets[idx];
 
         if (_detectedVendor == GpuVendor.Unknown)
@@ -980,7 +970,7 @@ public class DownloadDialogViewModel : INotifyPropertyChanged
                 }
             }
 
-            DownloadedReleaseTag = _selectedRelease?.Tag;
+            DownloadedReleaseTag = releaseTag;
             DownloadSucceeded = true;
 
             Dispatcher.UIThread.Post(() =>

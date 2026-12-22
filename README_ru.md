@@ -13,13 +13,13 @@
   <a href="https://github.com/pytraveler/LlamaServerLauncherAvalonia/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/pytraveler/LlamaServerLauncherAvalonia/total"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/pytraveler/LlamaServerLauncherAvalonia"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue">
-  <img alt=".NET 8" src="https://img.shields.io/badge/.NET-8.0-512BD4">
+  <img alt=".NET 10" src="https://img.shields.io/badge/.NET-10.0-512BD4">
   <a href="https://www.youtube.com/watch?v=vcPGTI_VA4k"><img alt="YouTube" src="https://img.shields.io/badge/YouTube-%D0%BE%D0%B1%D0%B7%D0%BE%D1%80-FF0000?logo=youtube&logoColor=white"></a>
 </p>
 
 Кроссплатформенное десктопное приложение для запуска и управления серверными инстансами [llama.cpp](https://github.com/ggerganov/llama.cpp) с интуитивно понятным графическим интерфейсом.
 
-Создано с использованием [Avalonia UI](https://avaloniaui.net/) и .NET 8.
+Создано с использованием [Avalonia UI](https://avaloniaui.net/) и .NET 10.
 
 <p align="center">
   <img src="docs/images/main_window_preview_RU.png" alt="Главное окно" width="820" />
@@ -200,7 +200,7 @@
 
 ### Прокси загрузки моделей по запросу (OpenAI-совместимый)
 Встроенный обратный прокси, который по входящему API-запросу сам поднимает нужный профиль — направьте на него клиент вроде Cherry Studio, и подходящая модель загрузится автоматически, обработает запрос и выгрузится при простое.
-- **Эндпойнты API** - `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/rerank`, `/infill`, `/v1/messages` от Anthropic, распознавание речи `/v1/audio/transcriptions` и синтез речи `/tts`, а также `/v1/models` (отдаёт профили как модели) и `/health`; старые пути без `/v1` и подсчёт токенов тоже проходят
+- **Эндпойнты API** - `/v1/chat/completions`, `/v1/completions`, `/v1/responses`, `/v1/embeddings`, `/v1/rerank`, `/infill`, `/v1/messages` от Anthropic, распознавание речи `/v1/audio/transcriptions` и синтез речи `/v1/audio/speech` и `/tts`, а также `/v1/models` (отдаёт профили как модели) и `/health`; старые пути без `/v1` и подсчёт токенов тоже проходят
 - **Профиль = модель** — передайте имя профиля в поле `model` запроса; прокси запускает этот профиль, ждёт его готовности, проксирует запрос и стримит ответ обратно (SSE поддерживается)
 - **Одна модель в VRAM** — запуск профиля останавливает любой другой работающий, так что загруженной остаётся только одна модель
 - **Авто-выгрузка по простою** — останавливает сервер после настраиваемого таймаута простоя (`0` отключает)
@@ -310,7 +310,7 @@
 
 ## Требования
 
-- .NET 8.0 Runtime или self-contained сборка
+- .NET 10.0 Runtime или self-contained сборка
 - Бинарник сервера [llama.cpp](https://github.com/ggerganov/llama.cpp/releases) (`llama-server`), или загрузите его из приложения
 
 ## Установка
@@ -319,13 +319,28 @@
 2. Поместите исполняемый файл в удобное место
 3. Запустите `LlamaServerLauncher`
 
+### Первый запуск на macOS
+
+Для Apple Silicon скачайте `LlamaServerLauncher_osx_arm64`, для Intel - `LlamaServerLauncher_osx_x64`. Среда .NET уже включена. Релиз содержит исполняемый файл без оболочки `.app`.
+
+Скачайте также `SHA256SUMS` из того же релиза. В Терминале откройте папку с обоими файлами. Пример для Apple Silicon (на Intel замените `arm64` на `x64`).
+
+```bash
+cd ~/Downloads
+app=LlamaServerLauncher_osx_arm64
+grep "  $app$" SHA256SUMS | shasum -a 256 -c - &&
+  chmod u+x "$app" &&
+  "./$app"
+```
+
+Команда запускает программу только после совпадения контрольной суммы. У приложения нет подписи Apple Developer ID и нотариального заверения Apple. Если macOS блокирует первый запуск, проверьте происхождение файла по инструкции ниже и прочитайте [рекомендации Apple](https://support.apple.com/ru-ru/102445).
+
 ## Проверка релизов
 
 Все бинарники релизов собираются в GitHub Actions и сопровождаются
 [аттестацией происхождения сборки (provenance)](https://docs.github.com/actions/security-guides/using-artifact-attestations)
-и контрольными суммами SHA-256 (файл с суммами подписан GPG). Сами бинарники
-code-signing-подписи **не** имеют, поэтому проверка provenance/контрольных сумм —
-рекомендуемый способ доверять загрузке.
+и контрольными суммами SHA-256 (файл с суммами подписан GPG). У бинарников нет подписи издателя.
+Проверяйте происхождение сборки и контрольную сумму скачанного файла.
 
 ### 1. Проверка происхождения (доказывает, что бинарник собран из этого репозитория)
 
@@ -339,8 +354,11 @@ gh attestation verify LlamaServerLauncher_win_x64.exe \
 ### 2. Проверка целостности (контрольные суммы)
 
 ```bash
-# Linux / macOS
-sha256sum -c SHA256SUMS
+# Linux
+sha256sum -c SHA256SUMS --ignore-missing
+
+# macOS
+shasum -a 256 -c SHA256SUMS --ignore-missing
 
 # Windows PowerShell — сравните со значением в SHA256SUMS
 (Get-FileHash LlamaServerLauncher_win_x64.exe -Algorithm SHA256).Hash
@@ -367,7 +385,7 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 ## Сборка из исходников
 
 ### Необходимые компоненты
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 
 ### Команды сборки
 
@@ -476,7 +494,7 @@ MCP-серверы дают запущенной модели внешние и�
 
 ## Архитектура
 
-- **Фреймворк**: Avalonia 12.0.1 (.NET 8.0)
+- **Фреймворк**: Avalonia 12.0.1 (.NET 10.0)
 - **Паттерн**: MVVM (Model-View-ViewModel)
 - **Сборка**: Self-contained однофайловый исполняемый файл
 

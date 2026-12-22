@@ -6,6 +6,8 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net.Http;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using LlamaServerLauncher.Models;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -154,6 +156,17 @@ public class LlamaCppDownloadService
         return result.Releases.FirstOrDefault();
     }
 
+    public async Task<ReleaseInfo?> ResolveNightlyAsync(ReleaseInfo release)
+    {
+        if (!release.Tag.StartsWith('v') || ContainsPlatformBuild(release.Assets)) return null;
+        var marker = release.Assets.FirstOrDefault(a => a.Name == "nightly-tag.txt");
+        if (marker == null || marker.Size > 128) return null;
+        var url = $"https://github.com/{RepoOwner}/{RepoName}/releases/download/{Uri.EscapeDataString(release.Tag)}/nightly-tag.txt";
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var tag = (await _http.GetStringAsync(url, cts.Token)).Trim();
+        return BuildNumber(tag) > 0 ? await GetReleaseByTagAsync(tag) : null;
+    }
+
     public static bool ContainsPlatformBuild(IEnumerable<ReleaseAsset>? assets)
     {
         if (assets == null) return false;
@@ -176,6 +189,8 @@ public class LlamaCppDownloadService
         {
             var name = a.Name.ToLowerInvariant();
             if (name.StartsWith("cudart-")) return false;
+            if (!BackendAssetSelector.MatchesArchitecture(name, RuntimeInformation.OSArchitecture == Architecture.Arm64))
+                return false;
 
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
                 return name.Contains("-win-") && name.EndsWith(".zip");
@@ -187,15 +202,26 @@ public class LlamaCppDownloadService
         }).ToList();
     }
 
+    public ReleaseInfo? LatestBuild(IEnumerable<ReleaseInfo> releases, string? installed = null)
+    {
+        var current = BuildNumber(installed);
+        return releases.Where(r => BuildNumber(r.Tag) > current && FilterAssetsForCurrentOS(r.Assets).Count > 0)
+            .MaxBy(r => BuildNumber(r.Tag));
+    }
+
+    private static long BuildNumber(string? tag) =>
+        tag is { Length: > 1 } && tag[0] == 'b' && long.TryParse(tag.AsSpan(1), out var number) ? number : 0;
+
     public ReleaseAsset? FindMatchingCudaDllAsset(ReleaseAsset selectedAsset, List<ReleaseAsset>? allAssets)
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            return null;
-
         if (allAssets == null)
             return null;
 
         var selName = selectedAsset.Name.ToLowerInvariant();
+        if (selName.Contains("-ubuntu-cuda-") && selName.EndsWith(".tar.gz"))
+            return allAssets.FirstOrDefault(a => a.Name.Equals("cudart-" + selName, StringComparison.OrdinalIgnoreCase));
+        if (!selName.Contains("-win-")) return null;
+
         var cudaMarker = selName.IndexOf("-cuda-");
         if (cudaMarker < 0)
             return null;
@@ -231,18 +257,18 @@ public class LlamaCppDownloadService
 
     public async Task DownloadAndExtractAsync(ReleaseAsset asset, string targetDirectory, IProgress<double>? progress, CancellationToken ct, ReleaseAsset? cudaDllAsset = null, string? releaseTag = null)
     {
-        var tempFile = Path.Combine(Path.GetTempPath(), asset.Name);
+        var tempFile = Path.GetTempFileName();
         string? tempDllFile = null;
 
         try
         {
             var mainProgressMax = cudaDllAsset != null ? 45.0 : 100.0;
-            await DownloadFileAsync(asset.DownloadUrl, tempFile, asset.Size, 0, mainProgressMax, progress, ct);
+            await DownloadFileAsync(asset, tempFile, 0, mainProgressMax, progress, ct);
 
             if (cudaDllAsset != null)
             {
-                tempDllFile = Path.Combine(Path.GetTempPath(), cudaDllAsset.Name);
-                await DownloadFileAsync(cudaDllAsset.DownloadUrl, tempDllFile, cudaDllAsset.Size, 45.0, 90.0, progress, ct);
+                tempDllFile = Path.GetTempFileName();
+                await DownloadFileAsync(cudaDllAsset, tempDllFile, 45.0, 90.0, progress, ct);
             }
 
             progress?.Report(-1);
@@ -280,8 +306,14 @@ public class LlamaCppDownloadService
 
                 if (tempDllFile != null && File.Exists(tempDllFile))
                 {
-                    ExtractDllsFromZip(tempDllFile, targetDirectory);
+                    if (cudaDllAsset!.Name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase))
+                        ExtractTarGzWithFlatten(tempDllFile, targetDirectory, runtimeOnly: true);
+                    else
+                        ExtractDllsFromZip(tempDllFile, targetDirectory);
                 }
+
+                if (GetLlamaServerPath(targetDirectory) == null)
+                    throw new InvalidDataException($"{ServerExecutableName} missing in {asset.Name}");
 
                 if (!string.IsNullOrEmpty(releaseTag))
                     RecordBuildTag(targetDirectory, releaseTag!);
@@ -305,14 +337,15 @@ public class LlamaCppDownloadService
         }
     }
 
-    private async Task DownloadFileAsync(string url, string destPath, long expectedSize, double progressStart, double progressEnd, IProgress<double>? progress, CancellationToken ct)
+    private async Task DownloadFileAsync(ReleaseAsset asset, string destPath, double progressStart, double progressEnd, IProgress<double>? progress, CancellationToken ct)
     {
         await SharedHttpLock.WaitAsync(ct);
         try
         {
-            using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var response = await _http.GetAsync(asset.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
             response.EnsureSuccessStatusCode();
-            var totalBytes = response.Content.Headers.ContentLength ?? expectedSize;
+            var totalBytes = response.Content.Headers.ContentLength ?? asset.Size;
+            using var hash = string.IsNullOrEmpty(asset.Digest) ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var buffer = new byte[81920];
             long bytesRead = 0;
 
@@ -323,15 +356,19 @@ public class LlamaCppDownloadService
                 while ((read = await contentStream.ReadAsync(buffer, ct)) > 0)
                 {
                     await fileStream.WriteAsync(buffer, 0, read, ct);
+                    hash?.AppendData(buffer, 0, read);
                     bytesRead += read;
                     if (totalBytes > 0)
                         progress?.Report(progressStart + (double)bytesRead / totalBytes * (progressEnd - progressStart));
                 }
             }
+
+            if (hash != null && !Convert.ToHexString(hash.GetHashAndReset()).Equals(asset.Digest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"SHA-256 mismatch for {asset.Name}");
         }
         finally
         {
-                SharedHttpLock.Release();
+            SharedHttpLock.Release();
         }
     }
 
@@ -642,8 +679,7 @@ public class LlamaCppDownloadService
     {
         try
         {
-            var releases = await GetLatestReleasesAsync(1);
-            return releases.Count > 0 ? releases[0].Tag : null;
+            return LatestBuild(await GetLatestReleasesAsync())?.Tag;
         }
         catch
         {
@@ -802,7 +838,9 @@ public class LlamaCppDownloadService
             else
                 continue;
 
-            var destPath = Path.Combine(destDir, relativePath);
+            var destPath = Path.GetFullPath(Path.Combine(destDir, relativePath));
+            if (!destPath.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(destDir)) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                throw new InvalidDataException($"Invalid archive path {entry.FullName}");
             var destEntryDir = Path.GetDirectoryName(destPath);
             if (!string.IsNullOrEmpty(destEntryDir))
                 Directory.CreateDirectory(destEntryDir);
@@ -811,84 +849,38 @@ public class LlamaCppDownloadService
         }
     }
 
-    private static void ExtractTarGzWithFlatten(string archivePath, string destDir)
+    internal static void ExtractTarGzWithFlatten(string archivePath, string destDir, bool runtimeOnly = false)
     {
-        using var fileStream = File.OpenRead(archivePath);
-        using var gzipStream = new GZipStream(fileStream, CompressionMode.Decompress);
-        using var tarReader = new System.Formats.Tar.TarReader(gzipStream);
-
-        var tempExtractDir = Path.Combine(Path.GetTempPath(), $"llama_cpp_extract_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempExtractDir);
-
+        using var file = File.OpenRead(archivePath);
+        using var gzip = new GZipStream(file, CompressionMode.Decompress);
+        var temp = Directory.CreateTempSubdirectory("llama_cpp_extract_");
         try
         {
-            System.Formats.Tar.TarEntry? entry;
-            while ((entry = tarReader.GetNextEntry()) != null)
+            System.Formats.Tar.TarFile.ExtractToDirectory(gzip, temp.FullName, overwriteFiles: false);
+            var marker = runtimeOnly ? "libcudart.so*" : "llama-server";
+            var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            var root = temp.EnumerateFiles(marker, options).FirstOrDefault()?.Directory
+                ?? throw new InvalidDataException($"Missing {marker} in archive");
+
+            foreach (var directory in root.EnumerateDirectories("*", options).Prepend(root))
+            foreach (var source in directory.EnumerateFiles())
             {
-                if (entry.EntryType != System.Formats.Tar.TarEntryType.RegularFile) continue;
-                var destPath = Path.Combine(tempExtractDir, entry.Name);
-                var dir = Path.GetDirectoryName(destPath);
-                if (!string.IsNullOrEmpty(dir))
-                    Directory.CreateDirectory(dir);
-                entry.ExtractToFile(destPath, overwrite: true);
-            }
-
-            var serverFile = Directory.GetFiles(tempExtractDir, "llama-server", SearchOption.AllDirectories)
-                .FirstOrDefault();
-
-            if (serverFile == null)
-            {
-                CopyDirectoryContents(tempExtractDir, destDir);
-                return;
-            }
-
-            var serverDir = Path.GetDirectoryName(serverFile);
-            if (serverDir == null || serverDir == tempExtractDir)
-            {
-                CopyDirectoryContents(tempExtractDir, destDir);
-                return;
-            }
-
-            var relativePrefix = serverDir[tempExtractDir.Length..].TrimStart(Path.DirectorySeparatorChar, '/');
-
-            foreach (var file in Directory.GetFiles(serverDir, "*", SearchOption.AllDirectories))
-            {
-                var relPath = file[tempExtractDir.Length..].TrimStart(Path.DirectorySeparatorChar, '/');
-                if (relPath.StartsWith(relativePrefix))
-                    relPath = relPath[relativePrefix.Length..].TrimStart(Path.DirectorySeparatorChar, '/');
-
-                var targetPath = Path.Combine(destDir, relPath);
-                var targetDir = Path.GetDirectoryName(targetPath);
-                if (!string.IsNullOrEmpty(targetDir))
-                    Directory.CreateDirectory(targetDir);
-                File.Copy(file, targetPath, overwrite: true);
-            }
-
-            foreach (var dir in Directory.GetDirectories(serverDir, "*", SearchOption.AllDirectories))
-            {
-                var relDir = dir[tempExtractDir.Length..].TrimStart(Path.DirectorySeparatorChar, '/');
-                if (relDir.StartsWith(relativePrefix))
-                    relDir = relDir[relativePrefix.Length..].TrimStart(Path.DirectorySeparatorChar, '/');
-                var targetDir = Path.Combine(destDir, relDir);
-                Directory.CreateDirectory(targetDir);
+                if (runtimeOnly && !source.Name.Contains(".so", StringComparison.Ordinal)) continue;
+                var target = Path.Combine(destDir, Path.GetRelativePath(root.FullName, source.FullName));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                if (source.LinkTarget is string link)
+                {
+                    if (link != Path.GetFileName(link) || link is "." or "..")
+                        throw new InvalidDataException($"Invalid library link {source.Name}");
+                    File.CreateSymbolicLink(target, link);
+                }
+                else
+                    source.CopyTo(target, overwrite: true);
             }
         }
         finally
         {
-            try { Directory.Delete(tempExtractDir, true); } catch { }
-        }
-    }
-
-    private static void CopyDirectoryContents(string sourceDir, string destDir)
-    {
-        foreach (var file in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
-        {
-            var relPath = file[sourceDir.Length..].TrimStart(Path.DirectorySeparatorChar, '/');
-            var targetPath = Path.Combine(destDir, relPath);
-            var targetDir = Path.GetDirectoryName(targetPath);
-            if (!string.IsNullOrEmpty(targetDir))
-                Directory.CreateDirectory(targetDir);
-            File.Copy(file, targetPath, overwrite: true);
+            try { temp.Delete(true); } catch { }
         }
     }
 

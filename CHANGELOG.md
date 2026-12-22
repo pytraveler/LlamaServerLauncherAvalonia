@@ -8,6 +8,16 @@ release workflow refuses a tag whose version disagrees with
 screenshots and other per-release extras live in `.github/release-notes/`.
 Nothing is written by hand at tag time.
 
+## v1.9.12 - 2026-12-22
+
+- Drag the divider in the optimizer to resize the settings panel. The window remembers its width and keeps the scrollbar clear of the fields. Search ranges and additional options now have collapsible sections.
+- **HTTP optimization**. "No mmap" appears only when the selected llama-server supports disabling mmap, including newer builds with `--load-mode`. The launcher checks supported options before benchmarking and passes the requested fit margin to the server.
+- **llama.cpp downloads**. The launcher suggests a ready build for your OS and architecture. Selecting a release with a `nightly-tag.txt` file opens the corresponding build. Ubuntu installs preserve library links and include the matching CUDA runtime archive when available. The launcher checks the SHA-256 digest before installation when GitHub supplies one.
+- **Profiles**. Use the "+" button to select multiple extra GGUF files at once. Commands preserve repeated `--shard` and `--ple` options, Windows paths and lists of `--spec-type` methods. Before launch, the app checks options against the selected server and warns about obsolete flags and network access to tools without an API key.
+- **Memory estimates**. Fixed FP8 KV cache sizes and added support for extra GGUF files and five new tensor types. The launcher skips the estimate if a file is missing or a tensor type is unknown.
+- **Proxy and help**. Added `/v1/audio/speech` and `/audio/speech` for speech synthesis. The argument picker now searches aliases and includes descriptions for 16 more option groups in both languages.
+- **Build**. The project now targets .NET 10 LTS. Downloads still include the runtime. Fixed five Linux test failures involving Windows paths.
+
 ## v1.9.11 - 2026-11-05
 
 - **Minimized optimizer and benchmark windows can be restored** - clicking "Optimize..." or "Benchmarks" again brings back the existing window, including after the main window has been hidden to the tray. The optimizer keeps its current run and results; the benchmark window keeps selected runs, filters, and the comparison name. A second window is no longer created. Hidden windows also close when the application exits. Fixes [#2](https://github.com/pytraveler/LlamaServerLauncherAvalonia/issues/2).

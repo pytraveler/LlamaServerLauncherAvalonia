@@ -4,6 +4,10 @@ This window automatically searches for llama.cpp runtime settings that make **yo
 
 You don't need to understand the internals to use it — pick a model, click **Run**, and apply the result. The notes below are for the curious.
 
+Drag the divider between settings and results to see more of the model path. The window remembers the panel width. Hover over the field to see the full path.
+
+Open **Search ranges** to set the bounds and tune how many MoE layers to keep on the CPU. The llama-bench path and warmup controls are under **Additional Options**. HTTP mode hides these controls and shows **No mmap** next to the mode switch only if the selected server supports disabling mmap.
+
 If the window is minimized or hidden when the main window goes to the tray, click **Optimize...** in the main window again. This brings back the existing optimizer with its current run and results. Closing the optimizer window stops the run; after closing it, the button opens a new optimizer.
 
 ---
@@ -51,20 +55,20 @@ There are two ways a configuration can be measured, selected by the **Use HTTP b
 - **Metric** — what to maximize: token generation (*tg*), prompt processing (*pp*), or their *mean*.
 - **Trials** — how many configurations to try. More trials = better results but longer runs.
 - **Repeat** — how many times to re-measure each configuration (reduces noise).
-- **N tokens** — workload size used for the benchmark.
-- **Warmup runs** / **No warmup** — discard the first measurement(s), which are often slower due to caches warming up.
-- **NGL max** — upper bound for the GPU-layers search.
-- **Override mode** — controls tensor-override (`-ot`) scanning: *none* or *scan*.
+- **Tokens** — workload size used for the benchmark.
+- **Warmup runs** / **Skip warmup** — discard the first measurement(s), which are often slower due to caches warming up.
+- **Max ngl** — upper bound for the GPU-layers search.
+- **Override-tensor** — controls tensor-override (`-ot`) scanning: *none* or *scan*.
 - **Tune --n-cpu-moe** — also search how many MoE expert layers to offload to CPU (for Mixture-of-Experts models).
 - **Estimate context** — estimate the largest context that fits.
 - **Prune batch < ubatch** — skip invalid combinations where batch size is smaller than micro-batch size.
-- **No mmap** — disable memory-mapped model loading during benchmarks.
+- **No mmap**. The launcher checks `llama-server --help` and uses `--load-mode none`, `-lm none` or `--no-mmap`. If help is unavailable or lists none of these options, the checkbox stays hidden.
 
 ---
 
 ## Fit mode
 
-When **Use fit** is enabled, llama.cpp's own `--fit` logic decides the GPU layer count (`ngl`) to pack the model optimally, instead of the tuner searching it. **Fit margin** leaves a safety headroom of VRAM.
+When **Auto-fit GPU layers (--fit)** is enabled, llama.cpp's own `--fit` logic decides the GPU layer count (`ngl`) to pack the model optimally, instead of the tuner searching it. **Fit margin** sets how many MiB of VRAM to keep free. In HTTP mode the launcher passes this value via `--fit-target` or `-fitt` when the server supports it.
 
 > For Mixture-of-Experts models, `--fit` already places experts near-optimally, so the tuner rarely beats it. The tuner adds the most value for **non-fitting**, **dense**, or **prompt-processing-bound** scenarios.
 

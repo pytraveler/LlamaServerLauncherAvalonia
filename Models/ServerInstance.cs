@@ -191,10 +191,13 @@ public class ServerInstance : INotifyPropertyChanged, IDisposable
         _dockerService = dockerService;
     }
 
+    private (HashSet<string>? Flags, List<string>? Spec, List<string>? Cache) _launchOptions;
+
     public async Task StartAsync(HashSet<string>? supportedFlags = null,
         List<string>? validSpecTypeValues = null,
         List<string>? validCacheTypeValues = null)
     {
+        _launchOptions = (supportedFlags, validSpecTypeValues, validCacheTypeValues);
         IsStarting = true;
         _memory.Reset();
         try
@@ -400,7 +403,7 @@ public class ServerInstance : INotifyPropertyChanged, IDisposable
                     await Task.Delay(1000);
                     try
                     {
-                        await StartAsync();
+                        await StartAsync(_launchOptions.Flags, _launchOptions.Spec, _launchOptions.Cache);
                     }
                     catch (Exception ex)
                     {
@@ -488,7 +491,7 @@ public class ServerInstance : INotifyPropertyChanged, IDisposable
         {
             try
             {
-                var info = GgufMetadataService.TryReadDetailed(config.ModelPath);
+                var info = GgufMetadataService.TryReadDetailed(config.ModelPath, CommandLineBuilder.ExtraShards(config));
                 var estimate = VramEstimator.Estimate(info,
                     VramPlan.RunningRequest(config, info?.MaxContext, report.ContextSize));
                 _logService.Info(VramComparison.Describe(ProfileName, report, estimate));

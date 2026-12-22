@@ -14,6 +14,9 @@ public class DialogGeometry
     public double? Left { get; set; }
     [JsonPropertyName("top")]
     public double? Top { get; set; }
+    [JsonPropertyName("settingsWidth")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? SettingsWidth { get; set; }
 }
 
 public class AppSettings

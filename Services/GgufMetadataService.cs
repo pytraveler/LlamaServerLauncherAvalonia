@@ -52,6 +52,7 @@ public sealed record GgufModelInfo
 
 public sealed class GgufTensorSummary
 {
+    public bool HasUnknownTypes { get; init; }
     public int TensorCount { get; init; }
     public long TotalBytes { get; init; }
     public long EmbeddingBytes { get; init; }
@@ -97,6 +98,7 @@ public sealed class GgufTensorSummary
         if (b == null) return a;
         return new GgufTensorSummary
         {
+            HasUnknownTypes = a.HasUnknownTypes || b.HasUnknownTypes,
             TensorCount = a.TensorCount + b.TensorCount,
             TotalBytes = a.TotalBytes + b.TotalBytes,
             EmbeddingBytes = a.EmbeddingBytes + b.EmbeddingBytes,
@@ -206,7 +208,7 @@ public static class GgufMetadataService
 
     public static GgufModelInfo? TryRead(Stream stream) => TryReadCore(stream, includeTensors: false);
 
-    public static GgufModelInfo? TryReadDetailed(string path)
+    public static GgufModelInfo? TryReadDetailed(string path, IEnumerable<string>? extraShards = null)
     {
         if (string.IsNullOrEmpty(path)) return null;
 
@@ -214,17 +216,23 @@ public static class GgufMetadataService
         GgufTensorSummary? tensors = null;
         int read = 0;
 
-        foreach (var shard in EnumerateShards(path))
+        var shards = new List<string>(EnumerateShards(path));
+        if (extraShards != null) shards.AddRange(extraShards);
+        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        bool incomplete = false;
+        foreach (var shard in shards)
         {
+            try { if (!seen.Add(Path.GetFullPath(shard))) continue; }
+            catch { incomplete = true; continue; }
             var info = ReadFile(shard, includeTensors: true);
-            if (info == null) continue;
+            if (info == null) { incomplete = true; continue; }
             head ??= info;
             tensors = GgufTensorSummary.Merge(tensors, info.Tensors);
             read++;
         }
 
         if (head == null) return null;
-        return head with { Tensors = tensors, ShardsRead = read };
+        return head with { Tensors = incomplete ? null : tensors, ShardsRead = read };
     }
 
     public static GgufModelInfo? TryReadDetailed(Stream stream) => TryReadCore(stream, includeTensors: true);
@@ -460,10 +468,12 @@ public static class GgufMetadataService
         private readonly List<long> _blockDenseFfn = new();
         private readonly List<long> _blockKv = new();
         private int _count;
+        private bool _hasUnknownTypes;
         private long _total, _embedding, _output, _repeating, _expert, _denseFfn, _other;
 
         public void Add(string name, long bytes)
         {
+            _hasUnknownTypes |= bytes == 0;
             _count++;
             _total += bytes;
 
@@ -507,6 +517,7 @@ public static class GgufMetadataService
 
         public GgufTensorSummary Build() => new()
         {
+            HasUnknownTypes = _hasUnknownTypes,
             TensorCount = _count,
             TotalBytes = _total,
             EmbeddingBytes = _embedding,
@@ -594,6 +605,11 @@ public static class GgufMetadataService
         34 => (256, 54),    // TQ1_0
         35 => (256, 66),    // TQ2_0
         39 => (32, 17),     // MXFP4
+        40 => (64, 36),
+        41 => (128, 18),
+        42 => (64, 18),
+        43 => (1, 1),
+        143 => (128, 28),
         _ => (0, 0)
     };
 
