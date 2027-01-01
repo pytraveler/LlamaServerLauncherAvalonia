@@ -64,6 +64,8 @@ public static class VramPlan
 
     public static (VramFit Verdict, long Bytes) Fit(GgufModelInfo? info, VramBudget? budget)
     {
+        if (budget?.Config?.MoeCacheFit == true && !CommandLineBuilder.LacksExperts(info))
+            return (VramFit.Unknown, 0);
         if (budget == null || (budget.AvailableBytes <= 0 && budget.TotalBytes <= 0))
             return (VramFit.Unknown, 0);
 

@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using LlamaServerLauncher.Models;
 using LlamaServerLauncher.Models.Optimization;
 using LlamaServerLauncher.Resources;
 using LlamaServerLauncher.Services;
@@ -17,6 +18,7 @@ public class OptimizationViewModel : INotifyPropertyChanged
     public LocalizedStrings Localized { get; } = LocalizedStrings.Instance;
 
     private readonly Func<OptimizationResult, bool>? _applyToConfig;
+    private readonly Func<ServerConfiguration>? _getProfile;
     private readonly LogService? _log;
     private CancellationTokenSource? _cts;
 
@@ -30,8 +32,9 @@ public class OptimizationViewModel : INotifyPropertyChanged
         string? contextSize = null,
         string? cacheTypeK = null,
         string? cacheTypeV = null,
-        string? mmprojPath = null)
+        string? mmprojPath = null, Func<ServerConfiguration>? getProfile = null)
     {
+        _getProfile = getProfile;
         _applyToConfig = applyToConfig;
         _log = log;
         _modelPath = modelPath ?? "";
@@ -50,7 +53,7 @@ public class OptimizationViewModel : INotifyPropertyChanged
 
         _runCommand = new AsyncRelayCommand(_ => RunAsync(), _ => !IsRunning);
         _stopCommand = new RelayCommand(_ => _cts?.Cancel(), _ => IsRunning);
-        _applyCommand = new RelayCommand(_ => ApplyBest(), _ => Result != null && !IsRunning);
+        _applyCommand = new RelayCommand(_ => ApplyBest(), _ => Result is { ImprovedOverBaseline: true, ComparedProfile: true } && !IsRunning);
         _closeCommand = new RelayCommand(_ => RequestClose?.Invoke());
 
         RunCommand = new CommandAdapter(_runCommand);
@@ -60,7 +63,18 @@ public class OptimizationViewModel : INotifyPropertyChanged
     }
 
     private string _modelPath;
-    public string ModelPath { get => _modelPath; set => Set(ref _modelPath, value); }
+    public string ModelPath
+    {
+        get => _modelPath;
+        set
+        {
+            if (Set(ref _modelPath, value))
+            {
+                Result = null;
+                _ = RefreshNoMmapSupportAsync();
+            }
+        }
+    }
 
     private string _serverExePath;
     public string ServerExePath
@@ -78,7 +92,32 @@ public class OptimizationViewModel : INotifyPropertyChanged
     public string LlamaBenchPath { get => _llamaBenchPath; set => Set(ref _llamaBenchPath, value); }
 
     private int _metricIndex = 2;
-    public int MetricIndex { get => _metricIndex; set => Set(ref _metricIndex, value); }
+    public int MetricIndex
+    {
+        get => _metricIndex;
+        set
+        {
+            if (!Set(ref _metricIndex, value)) return;
+            if (value is 4 or 5) UseHttpBenchmark = true;
+            if (!IsRunning) { Trials.Clear(); BestTrial = null; Result = null; }
+            OnPropertyChanged(nameof(ScoreUnit));
+        }
+    }
+
+    public string ScoreUnit => MetricIndex switch
+    {
+        4 => Localized.OptContextLabel,
+        5 => "MiB",
+        _ => Localized.OptColTokensPerSec,
+    };
+
+    public bool CanTuneFfn { get; private set => Set(ref field, value); }
+    public bool CanTuneCache { get; private set => Set(ref field, value); }
+    public bool CanTuneKv { get; private set => Set(ref field, value); }
+    public bool TuneCpuFfn { get; set => Set(ref field, value); }
+    public bool TuneMoeCache { get; set => Set(ref field, value); }
+    public bool TuneKv { get; set => Set(ref field, value); }
+    public string MaxCacheMiB { get; set => Set(ref field, value); } = "4096";
 
     private string _contextSize;
     public string ContextSize { get => _contextSize; set => Set(ref _contextSize, value); }
@@ -131,8 +170,9 @@ public class OptimizationViewModel : INotifyPropertyChanged
         get => _useHttpBenchmark;
         set
         {
-            if (Set(ref _useHttpBenchmark, value))
-                _ = RefreshNoMmapSupportAsync();
+            if (!Set(ref _useHttpBenchmark, value)) return;
+            if (!value && MetricIndex is 4 or 5) MetricIndex = 3;
+            _ = RefreshNoMmapSupportAsync();
         }
     }
 
@@ -143,14 +183,23 @@ public class OptimizationViewModel : INotifyPropertyChanged
     internal async Task RefreshNoMmapSupportAsync()
     {
         int request = ++_serverProbe;
+        CanTuneFfn = CanTuneCache = CanTuneKv = false;
         CanDisableMmap = false;
         if (!UseHttpBenchmark) return;
 
         try
         {
             var path = OptimizationService.ResolveServerPath(ServerExePath);
-            var flags = path == null ? null : await LlamaHelpParserService.GetSupportedFlagsAsync(path);
+            var modelPath = ModelPath;
+            var help = path == null ? null : await LlamaHelpParserService.GetSupportedFlagsWithHelpAsync(path);
             if (request != _serverProbe) return;
+            var flags = help?.Flags;
+            var info = await Task.Run(() => GgufMetadataService.TryRead(modelPath));
+            if (request != _serverProbe) return;
+            CanTuneFfn = flags?.Contains("--n-cpu-ffn") == true && CommandLineBuilder.LacksExperts(info) && info?.BlockCount > 0;
+            CanTuneCache = info?.ExpertCount > 0 && flags?.Contains("--moe-cache-mib") == true
+                && flags.Contains("--moe-cache-cpu-share") && flags.Contains("--n-cpu-moe");
+            CanTuneKv = flags?.Contains("-ctk") == true && flags.Contains("-ctv");
             CanDisableMmap = ServerArgvBuilder.ResolveNoMmapFlag(flags) != null;
         }
         catch (Exception ex)
@@ -231,6 +280,7 @@ public class OptimizationViewModel : INotifyPropertyChanged
                 OnPropertyChanged(nameof(OptimizedServerCmd));
                 OnPropertyChanged(nameof(OptimizedBenchCmd));
                 OnPropertyChanged(nameof(DefaultBenchCmd));
+                OnPropertyChanged(nameof(ComparisonText));
                 OnPropertyChanged(nameof(ImprovementText));
                 OnPropertyChanged(nameof(RecommendedCtxText));
                 _applyCommand.RaiseCanExecuteChanged();
@@ -243,6 +293,29 @@ public class OptimizationViewModel : INotifyPropertyChanged
     public string OptimizedBenchCmd => Result?.OptimizedBenchCmd ?? "";
     public string DefaultBenchCmd => Result?.DefaultBenchCmd ?? "";
 
+    public string ComparisonText
+    {
+        get
+        {
+            if (Result is not { } r) return "";
+            if (r.Baseline is not { } before || r.Measured is not { } after)
+                return Localized.OptMissingResult;
+            static string Rate(double mean, double sd) => $"{mean:F2} +/- {sd:F2}";
+            static string Size(double? n) => n?.ToString("F0") ?? "?";
+            static string Context(BenchmarkResult result) => result.Memory?.ContextSize is > 0
+                ? result.Memory.ContextSize.ToString() : "?";
+            string text = (r.ComparedProfile ? Localized.OptSummaryProfile : Localized.OptSummaryDefault)
+                + $"\n{Localized.OptPromptRate} (tok/s)  {Rate(before.PpTs, before.PpStddev)} -> {Rate(after.PpTs, after.PpStddev)}"
+                + $"\n{Localized.OptGenRate} (tok/s)  {Rate(before.TgTs, before.TgStddev)} -> {Rate(after.TgTs, after.TgStddev)}";
+            if (r.Http)
+                text += $"\nVRAM (MiB)  {Size(before.VramMiB)} -> {Size(after.VramMiB)}"
+                    + $"    {Localized.OptContextLabel}  {Context(before)} -> {Context(after)}";
+            if (r.HasCustomOverrides) text += "\n" + Localized.OptTuningWarning;
+            if (!r.ImprovedOverBaseline) text += "\n" + Localized.OptNoImprovementApply;
+            return text;
+        }
+    }
+
     public string ImprovementText
     {
         get
@@ -251,7 +324,7 @@ public class OptimizationViewModel : INotifyPropertyChanged
             string opt = r.OptimizedBenchValue?.ToString("F2", CultureInfo.InvariantCulture) ?? "?";
             string def = r.DefaultBenchValue?.ToString("F2", CultureInfo.InvariantCulture) ?? "?";
             string pct = r.ImprovementPct is { } p ? $"{p:+0.0;-0.0}%" : "n/a";
-            return $"{opt} vs {def} tok/s  ({pct})";
+            return r.Metric is BenchMetric.Context or BenchMetric.MinVram ? pct : $"{opt} vs {def} tok/s  ({pct})";
         }
     }
 
@@ -294,6 +367,14 @@ public class OptimizationViewModel : INotifyPropertyChanged
             var opts = BuildOptions();
             var service = new OptimizationService(_log);
             var result = await service.RunAsync(opts, progress, _cts.Token);
+            var winningRow = System.Linq.Enumerable.FirstOrDefault(Trials,
+                t => result.OptimizedBenchCmd.EndsWith(t.Command, StringComparison.Ordinal) && t.Value == result.BestValue);
+            if (winningRow != null)
+            {
+                if (BestTrial != null) BestTrial.IsBest = false;
+                winningRow.IsBest = true;
+                BestTrial = winningRow;
+            }
             Result = result;
             ProgressText = Localized.OptDone;
             StatusMessage = Localized.OptDone;
@@ -333,6 +414,7 @@ public class OptimizationViewModel : INotifyPropertyChanged
                         Stage = stage,
                         Number = num,
                         Value = p.Value ?? 0,
+                        DisplayMiB = MetricIndex == 5,
                         PpValue = p.PpValue ?? 0,
                         Command = p.Command ?? "",
                     };
@@ -378,7 +460,16 @@ public class OptimizationViewModel : INotifyPropertyChanged
             ModelPath = ModelPath,
             LlamaBenchPath = string.IsNullOrWhiteSpace(LlamaBenchPath) ? null : LlamaBenchPath,
             LlamaServerExecutablePath = string.IsNullOrWhiteSpace(ServerExePath) ? null : ServerExePath,
-            Metric = MetricIndex switch { 1 => BenchMetric.Pp, 2 => BenchMetric.Mean, _ => BenchMetric.Tg },
+            Metric = MetricIndex switch
+            {
+                1 => BenchMetric.Pp, 2 => BenchMetric.Mean, 3 => BenchMetric.Balanced,
+                4 => BenchMetric.Context, 5 => BenchMetric.MinVram, _ => BenchMetric.Tg,
+            },
+            Profile = _getProfile?.Invoke(),
+            TuneCpuFfn = CanTuneFfn && TuneCpuFfn,
+            TuneMoeCache = CanTuneCache && TuneMoeCache,
+            MaxCacheMiB = ParseInt(MaxCacheMiB, 0),
+            TuneKv = CanTuneKv && TuneKv,
             OverrideMode = OverrideModeIndex == 1 ? OverrideMode.Scan : OverrideMode.None,
             ContextSize = string.IsNullOrWhiteSpace(ContextSize) ? null : ParseInt(ContextSize, 0) is var cv && cv > 0 ? cv : null,
             CacheTypeK = string.IsNullOrWhiteSpace(CacheTypeK) ? null : CacheTypeK.Trim(),
@@ -406,7 +497,8 @@ public class OptimizationViewModel : INotifyPropertyChanged
         if (Result is { } r)
         {
             bool applied = _applyToConfig?.Invoke(r) ?? false;
-            StatusMessage = applied ? Localized.OptApplied : Localized.OptNoImprovementApply;
+            StatusMessage = applied ? Localized.OptApplied
+                : r.ImprovedOverBaseline ? Localized.OptChanged : Localized.OptNoImprovementApply;
         }
     }
 

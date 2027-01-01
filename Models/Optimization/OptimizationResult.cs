@@ -4,6 +4,16 @@ public sealed class OptimizationResult
 {
     public BenchMetric Metric { get; init; }
 
+    public BenchmarkResult? Baseline { get; init; }
+    public BenchmarkResult? Measured { get; init; }
+    public BenchArgs? Selected { get; init; }
+    public bool ComparedProfile { get; init; }
+    public bool NoMmap { get; init; }
+    public bool Http { get; init; }
+    public bool HasCustomOverrides { get; init; }
+    public bool TuneMoeCache { get; init; }
+    public bool TuneCpuFfn { get; init; }
+
     public int Threads { get; init; }
     public int BatchSize { get; init; }
     public int UBatchSize { get; init; }

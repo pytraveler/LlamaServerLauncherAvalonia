@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using LlamaServerLauncher.Models;
 using LlamaServerLauncher.Models.Optimization;
 using LlamaServerLauncher.Resources;
 using LlamaServerLauncher.Optimization.Samplers;
@@ -44,6 +45,18 @@ public sealed class OptimizationService
     {
         bool http = opts.UseHttpBenchmark;
 
+        var profile = opts.Profile?.ModelPath == opts.ModelPath ? opts.Profile : null;
+        bool memoryGoal = opts.Metric is BenchMetric.Context or BenchMetric.MinVram;
+        if (!http && (memoryGoal || opts.TuneCpuFfn || opts.TuneMoeCache || opts.TuneKv))
+            throw new InvalidOperationException(LocalizedStrings.Instance.OptNeedsHttp);
+        if (opts.NTrials < 1 || opts.Repeat < 1 || opts.NTokens < 1)
+            throw new InvalidOperationException(LocalizedStrings.Instance.OptNoSamples);
+        var info = await Task.Run(() => GgufMetadataService.TryRead(opts.ModelPath), ct);
+        opts.BlockCount = info?.BlockCount ?? 0;
+        opts.ContextCeiling = Math.Min(opts.ContextSize ?? 131072, info?.MaxContext ?? int.MaxValue);
+        if (opts.Metric == BenchMetric.Context && opts.ContextCeiling < 512)
+            throw new InvalidOperationException(LocalizedStrings.Instance.OptContextLimit);
+        HashSet<string>? flags = null;
         IConfigBenchmarker bench;
         LlamaBenchService? llamaBench = null;
         LlamaBenchCapabilities caps = LlamaBenchCapabilities.Default;
@@ -54,8 +67,22 @@ public sealed class OptimizationService
             var serverExe = ResolveServerPath(opts.LlamaServerExecutablePath);
             if (serverExe == null)
                 throw new InvalidOperationException(LocalizedStrings.Instance.OptErrServerNotFound);
-            var flags = opts.NoMmap || opts.UseFit
-                ? await LlamaHelpParserService.GetSupportedFlagsAsync(serverExe) : null;
+            var help = await LlamaHelpParserService.GetSupportedFlagsWithHelpAsync(serverExe);
+            flags = help?.Flags;
+            bool Has(string key) => flags?.Contains(key) == true;
+            if (opts.TuneCpuFfn && (!Has("--n-cpu-ffn") || !CommandLineBuilder.LacksExperts(info) || opts.BlockCount <= 0)
+                || opts.TuneMoeCache && (!Has("--moe-cache-mib") || !Has("--moe-cache-cpu-share")
+                    || !Has("--n-cpu-moe") || info?.ExpertCount is not > 0 || opts.BlockCount <= 0 || opts.MaxCacheMiB < 1)
+                || opts.TuneNCpuMoe && (!Has("--n-cpu-moe") || CommandLineBuilder.LacksExperts(info))
+                || profile != null && CommandLineBuilder.ExtraShards(profile).Any() && !Has("--shard") && !Has("--ple"))
+                throw new InvalidOperationException(LocalizedStrings.Instance.OptUnsupportedMemory);
+            if (opts.TuneKv)
+            {
+                var types = LlamaHelpParserService.ParseCacheTypeValues(help?.HelpText ?? "");
+                opts.KvChoices = new[] { "f16", "q8_0", "q4_0" }.Where(types.Contains).ToArray();
+                if (opts.KvChoices.Length < 2 || !Has("-ctk") || !Has("-ctv"))
+                    throw new InvalidOperationException(LocalizedStrings.Instance.OptUnsupportedMemory);
+            }
             if (opts.NoMmap && ServerArgvBuilder.ResolveNoMmapFlag(flags) == null)
                 throw new InvalidOperationException(LocalizedStrings.Instance.OptErrNoMmapUnavailable);
             if (opts.UseFit && flags != null && !flags.Contains("--fit-target") && !flags.Contains("-fitt"))
@@ -75,6 +102,8 @@ public sealed class OptimizationService
             _log?.Info($"OptimizationService: using llama-bench at {benchPath} (flashAttn={caps.FlashAttn}, noWarmup={caps.SupportsNoWarmup}, fit={caps.SupportsFit})");
         }
 
+        if (!http && opts.TuneNCpuMoe && !caps.SupportsNCpuMoe)
+            throw new InvalidOperationException(LocalizedStrings.Instance.OptUnsupportedMemory);
         bool fitMode = !http && opts.UseFit && caps.SupportsFit && opts.ContextSize is { };
         bool fitOwnsNgl = http ? opts.UseFit : fitMode;
 
@@ -97,9 +126,42 @@ public sealed class OptimizationService
         int threadsHigh = opts.SearchSpace.Threads.High;
         var (nGen, nPrompt) = TokensFor(opts.Metric, opts.NTokens);
 
+        bool customOverrides = false;
+        string? loadMode = null;
+        string[] shards = [];
+        if (profile != null)
+        {
+            profile = CommandLineBuilder.ForModel(profile, info);
+            var custom = CommandLineBuilder.ActiveCustomArguments(profile);
+            customOverrides = custom.Keys.Any(key => key is "-ot" or "--override-tensor" or "--fit" or "-fit"
+                or "--fit-target" or "-fitt" or "-lm" or "--load-mode"
+                || ServerConfiguration.KnownArguments.TryGetValue(key, out var map)
+                    && map.PropertyName is "ModelPath" or "CpuFfn" or "CpuMoe" or "GpuLayers" or "Threads"
+                        or "BatchSize" or "UBatchSize" or "CacheTypeK" or "CacheTypeV" or "ContextSize"
+                        or "MoeCacheMib" or "MoeCacheCpuShare" or "MoeCacheFit" or "FlashAttention");
+            if (http)
+            {
+                shards = CommandLineBuilder.ExtraShards(profile).ToArray();
+                loadMode = custom.GetValueOrDefault("--load-mode") ?? custom.GetValueOrDefault("-lm")
+                    ?? CommandLineBuilder.LoadModeFor(profile.Mmap, profile.Mlock);
+            }
+            if (customOverrides)
+                profile = ServerConfigurationExtensions.ParseFromCommandLine(CommandLineBuilder.Build(profile, flags)) ?? profile;
+        }
+        bool Supports(string flag) => flags?.Contains(flag) == true;
         var runtimeBase = new BenchArgs
         {
             ModelPath = opts.ModelPath,
+            Shards = shards,
+            LoadMode = loadMode,
+            ContextPerSlot = http ? profile?.ContextPerSlot : null,
+            MmprojOffload = http ? profile?.MmprojOffload : null,
+            ParallelSlots = http ? profile?.ParallelSlots : null,
+            CpuFfn = Supports("--n-cpu-ffn") ? profile?.CpuFfn : null,
+            NCpuMoe = Supports("--n-cpu-moe") || caps.SupportsNCpuMoe ? profile?.CpuMoe : null,
+            MoeCacheMib = Supports("--moe-cache-mib") ? profile?.MoeCacheMib : null,
+            MoeCacheCpuShare = Supports("--moe-cache-cpu-share") ? profile?.MoeCacheCpuShare : null,
+            MoeCacheFit = Supports("--moe-cache-fit") && profile?.MoeCacheFit == true,
             CtxSize = opts.ContextSize,
             CacheTypeK = opts.CacheTypeK,
             CacheTypeV = opts.CacheTypeV,
@@ -108,6 +170,18 @@ public sealed class OptimizationService
             FitMarginMiB = opts.FitMarginMiB,
         };
 
+        var baseline = runtimeBase;
+        if (profile != null)
+        {
+            baseline = runtimeBase with
+            {
+                Threads = profile.Threads, BatchSize = profile.BatchSize, UBatchSize = profile.UBatchSize,
+                GpuLayers = profile.GpuLayers, FlashAttn = profile.FlashAttention,
+                UseFit = runtimeBase.UseFit && profile.GpuLayers == null,
+                CacheTypeK = profile.CacheTypeK, CacheTypeV = profile.CacheTypeV,
+                CtxSize = opts.Metric == BenchMetric.Context ? profile.ContextSize : runtimeBase.CtxSize,
+            };
+        }
         int nglMax;
         if (fitOwnsNgl)
         {
@@ -158,14 +232,10 @@ public sealed class OptimizationService
             fixedFlash: null, fixedOverridePattern: null, fitOwnsNgl, progress, ct);
         var best1 = RequireBest(study1, "Stage 1");
 
-        int b1Batch = GetInt(best1, PBatch);
-        int b1UBatch = GetInt(best1, PUBatch);
-        int b1Threads = GetInt(best1, PThreads);
-        int? b1Ngl = fitOwnsNgl ? null : GetInt(best1, PGpuLayers);
-        int? b1NCpuMoe = opts.TuneNCpuMoe ? GetInt(best1, PNCpuMoe) : (int?)null;
+        var first = (BenchArgs)best1.UserAttrs["args"];
 
         bool scan = opts.OverrideMode == OverrideMode.Scan;
-        bool kvQuantized = IsQuantizedCache(opts.CacheTypeK) || IsQuantizedCache(opts.CacheTypeV);
+        bool kvQuantized = IsQuantizedCache(first.CacheTypeK) || IsQuantizedCache(first.CacheTypeV);
         var flashChoices = kvQuantized ? new object[] { true } : new object[] { false, true };
         var overrideKeys = scan ? OverridePatterns.Keys : new[] { "none" };
 
@@ -178,46 +248,36 @@ public sealed class OptimizationService
 
         var grid = new GridSampler(gridSpace);
         var study2 = Study.Create(storage, grid, StudyDirection.Maximize, studyName: "stage2");
-        await RunCategoricalStageAsync(study2, grid.GridSize, scan, opts, bench, runtimeBase, nGen, nPrompt,
-            b1Batch, b1UBatch, b1Threads, b1Ngl, b1NCpuMoe, progress, ct);
+        await RunCategoricalStageAsync(study2, grid.GridSize, scan, opts, bench, first, progress, ct);
         var best2 = RequireBest(study2, "Stage 2");
 
-        bool best2Flash = GetBool(best2, PFlashAttn);
+        bool? best2Flash = GetBool(best2, PFlashAttn);
         string best2OverrideKey = best2.Params.TryGetValue(POverride, out var ovk) ? (string)ovk : "none";
         string best2OverridePattern = OverridePatterns.PatternFor(best2OverrideKey);
 
         var study3 = Study.Create(storage, new TPESampler(), StudyDirection.Maximize, studyName: "stage3");
         await RunNumericStageAsync(study3, 3, opts.NTrials, ss, opts, bench, runtimeBase, nGen, nPrompt,
             fixedFlash: best2Flash, fixedOverridePattern: best2OverridePattern, fitOwnsNgl, progress, ct);
-        var best3 = RequireBest(study3, "Stage 3");
-
-        int finalBatch = GetInt(best3, PBatch);
-        int finalUBatch = GetInt(best3, PUBatch);
-        int finalThreads = GetInt(best3, PThreads);
-        int? finalNgl = fitOwnsNgl ? null : GetInt(best3, PGpuLayers);
-        int? finalNCpuMoe = opts.TuneNCpuMoe ? GetInt(best3, PNCpuMoe) : (int?)null;
-        double bestValue = best3.Value ?? 0.0;
+        var winner = Ranked(study1.Trials.Concat(study2.Trials).Concat(study3.Trials)).First();
+        var selected = (BenchArgs)winner.UserAttrs["args"];
+        int finalBatch = selected.BatchSize!.Value;
+        int finalUBatch = selected.UBatchSize!.Value;
+        int finalThreads = selected.Threads!.Value;
+        int? finalNgl = selected.GpuLayers;
+        int? finalNCpuMoe = selected.NCpuMoe;
+        best2Flash = selected.FlashAttn;
+        best2OverridePattern = selected.OverridePattern ?? "";
+        if (best2OverridePattern.Length == 0) best2OverrideKey = "none";
+        double bestValue = winner.Value ?? 0.0;
 
         progress?.Report(new OptimizationProgress { Phase = OptimizationPhase.Comparison, Message = LocalizedStrings.Instance.OptProgComparison });
-        var optimizedArgs = runtimeBase with
-        {
-            Threads = finalThreads,
-            BatchSize = finalBatch,
-            UBatchSize = finalUBatch,
-            GpuLayers = finalNgl,
-            NCpuMoe = finalNCpuMoe,
-            FlashAttn = best2Flash,
-            OverridePattern = best2OverridePattern,
-            Repeat = CompareRepeat,
-            NGen = CompareNGen,
-            NPrompt = CompareNPrompt,
-        };
+        var optimizedArgs = selected with { Repeat = CompareRepeat, NGen = CompareNGen, NPrompt = CompareNPrompt };
         var optResult = await TryComparisonResultAsync(bench, optimizedArgs, opts, ct);
         double? optimizedValue = optResult?.MetricValue(opts.Metric);
         if (fitMode && optResult?.GpuLayers is { } fittedNgl && fittedNgl >= 0)
             finalNgl = fittedNgl;
 
-        var defaultArgs = runtimeBase with
+        var defaultArgs = baseline with
         {
             Repeat = CompareRepeat,
             NGen = CompareNGen,
@@ -230,14 +290,24 @@ public sealed class OptimizationService
             ? (o - d) / d * 100.0
             : null;
 
-        bool improvedOverBaseline = !(optimizedValue is { } ov && defaultValue is { } dv && ov <= dv);
+        bool improvedOverBaseline = optimizedValue is > 0 && defaultValue is > 0 && optimizedValue > defaultValue;
+        if (opts.Metric == BenchMetric.MinVram)
+        {
+            bool comparable = optResult?.Memory?.ContextSize is > 0
+                && optResult.Memory.ContextSize == defResult?.Memory?.ContextSize;
+            improvedOverBaseline &= comparable;
+            improvementPct = comparable && defResult?.VramMiB is > 0 && optResult?.VramMiB is double measured
+                ? (defResult.VramMiB - measured) / defResult.VramMiB * 100 : null;
+        }
 
         int? recommendedCtx = null;
+        if (opts.Metric == BenchMetric.Context && optResult?.Memory?.ContextSize is > 0)
+            recommendedCtx = selected.CtxSize;
         if (!http && opts.EstimateContext)
         {
             progress?.Report(new OptimizationProgress { Phase = OptimizationPhase.ContextEstimation, Message = LocalizedStrings.Instance.OptProgEstimatingCtx });
             var ctxEstimator = new ContextEstimator(llamaBench!, _log);
-            var ctxProbe = runtimeBase with
+            var ctxProbe = selected with
             {
                 GpuLayers = finalNgl,
                 BatchSize = finalBatch,
@@ -263,23 +333,23 @@ public sealed class OptimizationService
         string serverCmd = BenchCommandBuilder.BuildServer(serverExeForCmd, opts.ModelPath, finalThreads, finalBatch, finalUBatch, finalNgl,
             best2Flash, best2OverridePattern, recommendedCtx, finalNCpuMoe);
 
-        string optimizedBenchCmd, defaultBenchCmd;
-        if (http)
+        string optimizedBenchCmd = bench.Describe(optimizedArgs);
+        string defaultBenchCmd = bench.Describe(defaultArgs);
+        if (bench is ServerBenchmarkService server)
+            serverCmd = server.DescribeLaunch(optimizedArgs);
+        else if (llamaBench != null)
         {
-            optimizedBenchCmd = bench.Describe(optimizedArgs);
-            defaultBenchCmd = bench.Describe(defaultArgs);
-        }
-        else
-        {
-            optimizedBenchCmd = BenchCommandBuilder.BuildBench(benchPath!, opts.ModelPath, finalThreads, finalBatch, finalUBatch, finalNgl,
-                best2Flash, best2OverridePattern, caps.FlashAttn, caps.SupportsNoWarmup, finalNCpuMoe);
-            defaultBenchCmd = BenchCommandBuilder.BuildDefaultBench(benchPath!, opts.ModelPath, caps.SupportsNoWarmup);
+            optimizedBenchCmd = CommandLineBuilder.QuoteValue(llamaBench.BenchExePath) + " " + optimizedBenchCmd;
+            defaultBenchCmd = CommandLineBuilder.QuoteValue(llamaBench.BenchExePath) + " " + defaultBenchCmd;
         }
 
         progress?.Report(new OptimizationProgress { Phase = OptimizationPhase.Done, Message = LocalizedStrings.Instance.OptDone });
 
         return new OptimizationResult
         {
+            Baseline = defResult, Measured = optResult, Selected = selected,
+            ComparedProfile = profile != null, Http = http, NoMmap = opts.NoMmap,
+            HasCustomOverrides = customOverrides, TuneCpuFfn = opts.TuneCpuFfn, TuneMoeCache = opts.TuneMoeCache,
             Metric = opts.Metric,
             Threads = finalThreads,
             BatchSize = finalBatch,
@@ -317,7 +387,20 @@ public sealed class OptimizationService
             int ubatch = trial.SuggestInt(PUBatch, ss.UBatch.Low, ss.UBatch.High);
             int threads = trial.SuggestInt(PThreads, ss.Threads.Low, ss.Threads.High);
             int? ngl = fitOwnsNgl ? null : trial.SuggestInt(PGpuLayers, ss.GpuLayers.Low, ss.GpuLayers.High);
-            int? ncpuMoe = opts.TuneNCpuMoe ? trial.SuggestInt(PNCpuMoe, ss.NCpuMoe.Low, ss.NCpuMoe.High) : (int?)null;
+            int? ncpuMoe = opts.TuneNCpuMoe ? trial.SuggestInt(PNCpuMoe, ss.NCpuMoe.Low, ss.NCpuMoe.High) : runtime.NCpuMoe;
+            if (opts.TuneMoeCache && !opts.TuneNCpuMoe)
+                ncpuMoe = trial.SuggestInt(PNCpuMoe, 1, opts.BlockCount);
+            if (opts.TuneMoeCache && ncpuMoe is not > 0) throw new TrialPruned();
+            var ffn = opts.TuneCpuFfn
+                ? (trial.Number % 5 == 0 && stageNum == 1 ? 0 : trial.SuggestInt("cpu_ffn", 1, opts.BlockCount))
+                : runtime.CpuFfn;
+            var cache = opts.TuneMoeCache ? trial.SuggestInt("cache_mib", 1, opts.MaxCacheMiB) : runtime.MoeCacheMib;
+            var share = opts.TuneMoeCache ? trial.SuggestInt("cpu_share", 0, 10) / 10.0 : runtime.MoeCacheCpuShare;
+            var k = opts.TuneKv ? trial.SuggestCategorical("kv_k", opts.KvChoices) : runtime.CacheTypeK;
+            var v = opts.TuneKv ? trial.SuggestCategorical("kv_v", opts.KvChoices) : runtime.CacheTypeV;
+            var context = opts.Metric == BenchMetric.Context
+                ? (trial.Number % 4 == 0 ? opts.ContextCeiling : 512 * trial.SuggestInt("ctx", 1, opts.ContextCeiling / 512))
+                : runtime.CtxSize;
 
             if (opts.PruneBatchLtUbatch && batch < ubatch)
                 throw new TrialPruned();
@@ -329,7 +412,10 @@ public sealed class OptimizationService
                 Threads = threads,
                 GpuLayers = ngl,
                 NCpuMoe = ncpuMoe,
-                FlashAttn = fixedFlash,
+                CpuFfn = ffn, MoeCacheMib = cache, MoeCacheCpuShare = share,
+                MoeCacheFit = !opts.TuneMoeCache && runtime.MoeCacheFit,
+                CacheTypeK = k, CacheTypeV = v, CtxSize = context,
+                FlashAttn = IsQuantizedCache(k) || IsQuantizedCache(v) ? true : fixedFlash,
                 OverridePattern = fixedOverridePattern,
                 Repeat = opts.Repeat,
                 NGen = nGen,
@@ -337,7 +423,8 @@ public sealed class OptimizationService
             };
 
             progress?.Report(new OptimizationProgress { Phase = phase, Message = string.Format(LocalizedStrings.Instance.OptProgBenchmarking, stageNum, trial.Number + 1, nTrials) });
-            double value = await RunBenchSafeAsync(bench, args, opts.BenchTimeoutSeconds, ct);
+            trial.SetUserAttr("args", args);
+            double value = await RunBenchSafeAsync(trial, bench, args, opts, ct);
             bool isBest = value > bestSoFar;
             if (isBest) bestSoFar = value;
             progress?.Report(new OptimizationProgress
@@ -356,8 +443,7 @@ public sealed class OptimizationService
 
     private async Task RunCategoricalStageAsync(
         Study study, int gridSize, bool scan, OptimizationOptions opts,
-        IConfigBenchmarker bench, BenchArgs runtime, int nGen, int nPrompt,
-        int batch, int ubatch, int threads, int? ngl, int? ncpuMoe,
+        IConfigBenchmarker bench, BenchArgs runtime,
         IProgress<OptimizationProgress>? progress, CancellationToken ct)
     {
         double bestSoFar = double.NegativeInfinity;
@@ -372,20 +458,13 @@ public sealed class OptimizationService
 
             var args = runtime with
             {
-                BatchSize = batch,
-                UBatchSize = ubatch,
-                Threads = threads,
-                GpuLayers = ngl,
-                NCpuMoe = ncpuMoe,
                 FlashAttn = flash,
                 OverridePattern = overridePattern,
-                Repeat = opts.Repeat,
-                NGen = nGen,
-                NPrompt = nPrompt,
             };
 
             progress?.Report(new OptimizationProgress { Phase = OptimizationPhase.Stage2, Message = string.Format(LocalizedStrings.Instance.OptProgBenchmarking, 2, trial.Number + 1, gridSize) });
-            double value = await RunBenchSafeAsync(bench, args, opts.BenchTimeoutSeconds, ct);
+            trial.SetUserAttr("args", args);
+            double value = await RunBenchSafeAsync(trial, bench, args, opts, ct);
             bool isBest = value > bestSoFar;
             if (isBest) bestSoFar = value;
             progress?.Report(new OptimizationProgress
@@ -402,21 +481,25 @@ public sealed class OptimizationService
         }, gridSize, ct);
     }
 
-    private async Task<double> RunBenchSafeAsync(IConfigBenchmarker bench, BenchArgs args, int timeout, CancellationToken ct)
+    private async Task<double> RunBenchSafeAsync(Trial trial, IConfigBenchmarker bench, BenchArgs args, OptimizationOptions opts, CancellationToken ct)
     {
         try
         {
-            var result = await bench.RunBenchAsync(args, timeout, ct);
-            return result.MetricValue(MetricOf(args));
+            var result = await bench.RunBenchAsync(args, opts.BenchTimeoutSeconds, ct);
+            if (result.TgTs <= 0 && result.PpTs <= 0) throw new TrialPruned();
+            trial.SetUserAttr("balanced", result.MetricValue(BenchMetric.Balanced));
+            var value = result.MetricValue(opts.Metric);
+            return value > 0 && double.IsFinite(value) ? value : throw new TrialPruned();
         }
+        catch (TrialPruned) { throw; }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
         catch (Exception ex)
         {
-            _log?.Warning($"Bench run failed (treated as 0.0): {ex.Message}");
-            return 0.0;
+            _log?.Warning($"Bench run skipped: {ex.Message}");
+            throw new TrialPruned();
         }
     }
 
@@ -424,7 +507,8 @@ public sealed class OptimizationService
     {
         try
         {
-            return await bench.RunBenchAsync(args, opts.BenchTimeoutSeconds, ct);
+            var result = await bench.RunBenchAsync(args, opts.BenchTimeoutSeconds, ct);
+            return result.TgTs > 0 && result.PpTs > 0 && result.MetricValue(opts.Metric) > 0 ? result : null;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -437,28 +521,27 @@ public sealed class OptimizationService
         }
     }
 
-    private static BenchMetric MetricOf(BenchArgs a) =>
-        a.NGen > 0 && a.NPrompt > 0 ? BenchMetric.Mean :
-        a.NPrompt > 0 ? BenchMetric.Pp : BenchMetric.Tg;
-
-
     private static (int nGen, int nPrompt) TokensFor(BenchMetric metric, int nTokens) => metric switch
     {
         BenchMetric.Tg => (nTokens, 0),
         BenchMetric.Pp => (0, 2 * nTokens),
-        BenchMetric.Mean => (nTokens, 2 * nTokens),
+        BenchMetric.Balanced or BenchMetric.Mean => (nTokens, 2 * nTokens),
+        BenchMetric.Context or BenchMetric.MinVram => (Math.Min(32, nTokens), 64),
         _ => (nTokens, 0),
     };
 
+    private static IOrderedEnumerable<FrozenTrial> Ranked(IEnumerable<FrozenTrial> trials) =>
+        trials.Where(t => t.State == TrialState.Complete && t.Value > 0)
+            .OrderByDescending(t => t.Value)
+            .ThenByDescending(t => (double)t.UserAttrs["balanced"]);
+
     private static FrozenTrial RequireBest(Study study, string stageName)
     {
-        var best = study.BestTrial;
+        var best = Ranked(study.Trials).FirstOrDefault();
         if (best == null)
-            throw new InvalidOperationException($"{stageName} produced no completed trials.");
+            throw new InvalidOperationException($"{stageName}. {LocalizedStrings.Instance.OptNoSamples}");
         return best;
     }
-
-    private static int GetInt(FrozenTrial t, string name) => Convert.ToInt32(t.Params[name], CultureInfo.InvariantCulture);
 
     private static bool GetBool(FrozenTrial t, string name) => Convert.ToBoolean(t.Params[name]);
 

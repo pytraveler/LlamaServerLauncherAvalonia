@@ -29,11 +29,12 @@ The optimization engine is a from-scratch **C# port** adapted from two open-sour
 
 A run is split into **stages** (shown in the *Stage* column of the trials table):
 
-1. **Coarse search** — broad exploration of the search space to find promising regions.
-2. **Focused search** — more trials concentrated around the best regions found so far.
-3. **Confirmation** — the best candidate is re-measured (optionally several times) to make sure the win is real and not measurement noise.
+1. Search numeric parameters and selected memory options.
+2. Test Flash Attention and optional tensor overrides.
+3. Repeat the search with the second stage settings.
 
-Each row in the table is one **trial**: a single configuration that was benchmarked. The `★` marks the best trial so far, and the *t/s* column is its measured throughput (tokens per second).
+The star marks the best search score. Speed breaks ties when context or memory use is equal. The final comparison repeats the same workload on both configurations.
+
 
 ### The sampler
 
@@ -52,7 +53,8 @@ There are two ways a configuration can be measured, selected by the **Use HTTP b
 
 ## Key settings
 
-- **Metric** — what to maximize: token generation (*tg*), prompt processing (*pp*), or their *mean*.
+- **Metric**. Choose generation speed, prompt speed, the arithmetic mean or balanced throughput (harmonic mean). Maximum context and minimum VRAM enable HTTP. The context field sets the search ceiling, defaulting to at most 131072 tokens within the trained context. Results depend on the trial budget. Minimum VRAM compares GPU buffers reported by the server. Moving work to the CPU can slow generation.
+- **HTTP memory tuning**. On dense models, compare CPU FFN offload with a run without it. For MoE models, search expert layers on CPU, cache size up to the specified limit and CPU share of misses. Server MoE auto-fit is disabled during these trials. K and V types are chosen independently from supported f16, q8_0 and q4_0. Quantization can affect output quality. This benchmark measures speed and memory.
 - **Trials** — how many configurations to try. More trials = better results but longer runs.
 - **Repeat** — how many times to re-measure each configuration (reduces noise).
 - **Tokens** — workload size used for the benchmark.
@@ -76,8 +78,8 @@ When **Auto-fit GPU layers (--fit)** is enabled, llama.cpp's own `--fit` logic d
 
 ## Applying the result
 
-When a run finishes, the **Result** panel shows the improvement over the untuned baseline and the full `llama-server` command.
+For the same model, the baseline uses the open profile's settings supported by the selected backend. The optimizer's runtime conditions apply to both configurations except when searching maximum context. The test server does not inherit arbitrary custom arguments, API keys or MCP tools. Review custom overrides in the command preview.
 
-There is a built-in guard: if the best configuration found is **not actually faster** than the baseline (no tuning), the tool refuses to apply it — it will never make your config slower than doing nothing.
+The final comparison reports prompt processing and generation in tokens per second. The number after +/- is the standard deviation. HTTP also reports context and GPU buffers in MiB. A question mark means the server did not supply the value. Repeat the test if the difference is close to the observed spread.
 
-Click **Apply to configuration** to copy the winning settings back into your current profile.
+You can apply a result that improves the chosen metric while the profile remains unchanged. Review the other metrics before clicking **Apply to current config**. Save the profile manually.

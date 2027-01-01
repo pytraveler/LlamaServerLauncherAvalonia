@@ -5,4 +5,7 @@ public enum BenchMetric
     Tg,
     Pp,
     Mean,
+    Balanced,
+    Context,
+    MinVram,
 }

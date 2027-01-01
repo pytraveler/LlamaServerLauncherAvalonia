@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using LlamaServerLauncher.Models;
@@ -16,14 +17,14 @@ public static class ServerArgvBuilder
         ?? (supportedFlags?.Contains("--no-mmap") == true ? "--no-mmap" : null);
 
     public static List<string> Build(BenchArgs args, int port, string host = DefaultHost,
-        bool noMmap = false, HashSet<string>? supportedFlags = null)
+        bool noMmap = false, HashSet<string>? supportedFlags = null, bool benchmark = true)
     {
         var a = new List<string>
         {
             "--model", args.ModelPath,
-            "--host", host,
-            "--port", port.ToString(),
         };
+        if (benchmark)
+            a.AddRange(["--host", host, "--port", port.ToString()]);
 
         if (noMmap && ResolveNoMmapFlag(supportedFlags) is string flag)
         {
@@ -31,6 +32,23 @@ public static class ServerArgvBuilder
             if (flag != "--no-mmap")
                 a.Add("none");
         }
+        else if (args.LoadMode is { } mode)
+        {
+            if (CommandLineBuilder.ResolveLoadModeFlag(supportedFlags) is string loadFlag)
+            {
+                a.Add(loadFlag);
+                a.Add(mode);
+            }
+            else if (mode == "none" && supportedFlags?.Contains("--no-mmap") == true)
+                a.Add("--no-mmap");
+        }
+        if (args.ContextPerSlot is int perSlot && supportedFlags?.Contains("--kv-unified-per-slot") == true)
+        {
+            a.Add("--kv-unified-per-slot");
+            a.Add(perSlot.ToString());
+        }
+        if (args.MmprojOffload == false && supportedFlags?.Contains("--no-mmproj-offload") == true)
+            a.Add("--no-mmproj-offload");
         if (args.UseFit && supportedFlags != null)
         {
             var target = supportedFlags.Contains("--fit-target") ? "--fit-target"
@@ -40,6 +58,22 @@ public static class ServerArgvBuilder
                 a.Add(target);
                 a.Add(args.FitMarginMiB.ToString());
             }
+        }
+
+        if (benchmark && supportedFlags?.Contains("-lv") == true) { a.Add("-lv"); a.Add("4"); }
+        if (args.ParallelSlots is int slots) { a.Add("-np"); a.Add(slots.ToString()); }
+        foreach (var shard in args.Shards)
+        {
+            a.Add(supportedFlags?.Contains("--shard") == true ? "--shard" : "--ple");
+            a.Add(shard);
+        }
+        if (args.CpuFfn is int ffn) { a.Add("--n-cpu-ffn"); a.Add(ffn.ToString()); }
+        if (args.MoeCacheFit) a.Add("--moe-cache-fit");
+        if (args.MoeCacheMib is int mib) { a.Add("--moe-cache-mib"); a.Add(mib.ToString()); }
+        if (args.MoeCacheCpuShare is double share)
+        {
+            a.Add("--moe-cache-cpu-share");
+            a.Add(share.ToString(CultureInfo.InvariantCulture));
         }
 
         if (args.CtxSize is { } c) { a.Add("-c"); a.Add(c.ToString()); }

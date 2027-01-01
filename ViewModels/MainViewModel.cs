@@ -23,7 +23,7 @@ using LlamaServerLauncher.Services;
 
 namespace LlamaServerLauncher.ViewModels;
 
-public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
+public partial class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
 {
     private bool _isInitializing = true;
     private readonly LlamaServerService _serverService;
@@ -1656,6 +1656,9 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         BrowseExecutableCommand = new AsyncRelayCommand(BrowseExecutableAsync);
         BrowseModelCommand = new AsyncRelayCommand(BrowseModelAsync);
         BrowseModelsDirCommand = new AsyncRelayCommand(BrowseModelsDirAsync);
+        BrowseCacheCommand = new CommandAdapter(new AsyncRelayCommand(BrowseCacheAsync));
+        ClearCacheCommand = new CommandAdapter(new AsyncRelayCommand(ClearCacheAsync));
+        RefreshCacheCommand = new CommandAdapter(new AsyncRelayCommand(() => RefreshCacheAsync(false)));
         BrowseLogFileCommand = new AsyncRelayCommand(BrowseLogFileAsync);
         BrowseMmprojCommand = new AsyncRelayCommand(BrowseMmprojAsync);
         BrowseDraftModelCommand = new AsyncRelayCommand(BrowseDraftModelAsync);
@@ -1770,6 +1773,12 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         GpuLayers = settings.GpuLayers;
         CpuMoe = settings.CpuMoe;
         MoeCacheMib = settings.MoeCacheMib;
+        MoeCacheFit = settings.MoeCacheFit;
+        MoeCacheCpuShare = settings.MoeCacheCpuShare;
+        CacheDisk = settings.CacheDisk;
+        CacheDiskMaxSize = settings.CacheDiskMaxSize;
+        CacheDiskMinTokens = settings.CacheDiskMinTokens;
+        CacheRam = settings.CacheRam;
         CpuFfn = settings.CpuFfn;
         Temperature = settings.Temperature;
         MaxTokens = settings.MaxTokens;
@@ -2279,6 +2288,12 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
             GpuLayers = GpuLayers,
             CpuMoe = CpuMoe,
             MoeCacheMib = MoeCacheMib,
+            MoeCacheFit = MoeCacheFit,
+            MoeCacheCpuShare = MoeCacheCpuShare,
+            CacheDisk = CacheDisk,
+            CacheDiskMaxSize = CacheDiskMaxSize,
+            CacheDiskMinTokens = CacheDiskMinTokens,
+            CacheRam = CacheRam,
             CpuFfn = CpuFfn,
             Temperature = Temperature,
             MaxTokens = MaxTokens,
@@ -2774,6 +2789,7 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         _vramCpuMoeBlocks = null;
         _vramCpuFfnBlocks = null;
         _vramMeasured = null;
+        _observedMemory = null;
         _vramMeasuredDelta = null;
         _vramUnsetContext = null;
 
@@ -2801,7 +2817,9 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
                     _vramEstimate.TotalBytes, _vramAvailableBytes, _vramTotalBytes);
             }
 
-            if (_vramEstimate != null && _vramAvailableBytes > 0)
+            if (IsAutoMoePlan)
+                _vramFit = VramFit.Unknown;
+            else if (_vramEstimate != null && _vramAvailableBytes > 0)
             {
                 var hints = fitFloor is int floor && floor < request.ContextSize
                     ? request with { ContextSize = floor }
@@ -2831,13 +2849,15 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
                 StringComparison.OrdinalIgnoreCase) ? _mmprojBytes : 0;
             var running = VramPlan.RequestFrom(instance.Configuration, info.MaxContext, projector, _contextDefaults);
             var report = instance.MemoryReport;
+            _observedMemory = report;
+            _observedProfile = instance.ProfileName;
             var actual = VramPlan.RunningRequest(instance.Configuration, info.MaxContext, report.ContextSize,
                 projector, _contextDefaults);
 
             if (report.HasAny)
             {
                 _vramMeasured = report;
-                if (running == request && VramEstimator.Estimate(info, actual) is VramEstimate estimate)
+                if (!IsAutoMoePlan && running == request && VramEstimator.Estimate(info, actual) is VramEstimate estimate)
                     _vramMeasuredDelta = estimate.TotalBytes - report.TotalBytes;
                 return report.TotalBytes;
             }
@@ -2892,6 +2912,9 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
         OnPropertyChanged(nameof(VramPlanText));
         OnPropertyChanged(nameof(VramPlanBrush));
         OnPropertyChanged(nameof(VramPlanDetail));
+        OnPropertyChanged(nameof(IsAutoMoePlan));
+        OnPropertyChanged(nameof(MemoryComparison));
+        OnPropertyChanged(nameof(HasMemoryComparison));
         OnPropertyChanged(nameof(HasVramMeasured));
         OnPropertyChanged(nameof(VramMeasuredText));
         OnPropertyChanged(nameof(VramPlanToolTip));
@@ -4655,6 +4678,12 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
             Fit = IsPropertySupported("--fit", "-fit"),
         };
         OnPropertyChanged(nameof(ContextSizePlaceholder));
+        OnPropertyChanged(nameof(SupportsMoeCacheFit));
+        OnPropertyChanged(nameof(SupportsMoeCacheCpuShare));
+        OnPropertyChanged(nameof(SupportsCacheDisk));
+        OnPropertyChanged(nameof(SupportsCacheDiskMaxSize));
+        OnPropertyChanged(nameof(SupportsCacheDiskMinTokens));
+        OnPropertyChanged(nameof(SupportsCacheRam));
         OnPropertyChanged(nameof(IsParallelSlotsSupported));
         OnPropertyChanged(nameof(IsContextPerSlotSupported));
         OnPropertyChanged(nameof(IsContBatchingSupported));
@@ -5132,6 +5161,12 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
                 a.GpuLayers == b.GpuLayers &&
                 a.CpuMoe == b.CpuMoe &&
                 a.MoeCacheMib == b.MoeCacheMib &&
+                a.MoeCacheFit == b.MoeCacheFit &&
+                a.MoeCacheCpuShare == b.MoeCacheCpuShare &&
+                a.CacheDisk == b.CacheDisk &&
+                a.CacheDiskMaxSize == b.CacheDiskMaxSize &&
+                a.CacheDiskMinTokens == b.CacheDiskMinTokens &&
+                a.CacheRam == b.CacheRam &&
                 a.CpuFfn == b.CpuFfn &&
                 a.Temperature == b.Temperature &&
                 a.MaxTokens == b.MaxTokens &&
@@ -5409,6 +5444,11 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
             _extraShards = shards;
             RefreshModelInfo();
         }
+        CacheWarning = CacheInputError(config) ?? "";
+        IsAutoMoePlan = IsMoeCacheEnabled && SupportsMoeCacheFit
+            && (config.MoeCacheFit || CommandLineBuilder.ActiveCustomArguments(config).ContainsKey("--moe-cache-fit"));
+        OnPropertyChanged(nameof(CacheWarning));
+        OnPropertyChanged(nameof(HasCacheWarning));
         CurrentCommand = FullCommand(config);
         OnPropertyChanged(nameof(ShowMcpJinjaWarning));
         RefreshVramPlan(config);
@@ -5774,9 +5814,25 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
             return;
         }
 
+        ServerConfiguration? snapshot = null;
+        string? profileName = null;
+        ServerConfiguration CaptureProfile()
+        {
+            profileName = LoadedProfileName;
+            return snapshot = GetCurrentConfig();
+        }
+        bool Apply(Models.Optimization.OptimizationResult result)
+        {
+            if (snapshot == null || profileName != LoadedProfileName || !ConfigsEqual(snapshot, GetCurrentConfig()))
+            {
+                Toasts.ShowError(Localized.OptChanged);
+                return false;
+            }
+            return ApplyOptimizationResult(result);
+        }
         var vm = new OptimizationViewModel(
-            ModelPath, OptimizerServerPath, ApplyOptimizationResult, _logService,
-            contextSize: ContextSize, cacheTypeK: CacheTypeK, cacheTypeV: CacheTypeV, mmprojPath: MmprojPath);
+            ModelPath, OptimizerServerPath, Apply, _logService,
+            contextSize: ContextSize, cacheTypeK: CacheTypeK, cacheTypeV: CacheTypeV, mmprojPath: MmprojPath, getProfile: CaptureProfile);
         var win = new LlamaServerLauncher.OptimizationWindow();
         win.SetViewModel(vm, DialogGeometryDict);
         EventHandler ownerClosed = (_, _) => win.Close();
@@ -5979,6 +6035,30 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
             return false;
         }
 
+        if (r.Selected is { } selected)
+        {
+            if (selected.ModelPath != ModelPath || !r.ComparedProfile)
+            {
+                Toasts.ShowError(Localized.OptChanged);
+                return false;
+            }
+            if (r.TuneCpuFfn) CpuFfn = selected.CpuFfn?.ToString() ?? "";
+            if (r.TuneMoeCache)
+            {
+                MoeCacheFit = false;
+                MoeCacheMib = selected.MoeCacheMib?.ToString() ?? "";
+                MoeCacheCpuShare = selected.MoeCacheCpuShare?.ToString(CultureInfo.InvariantCulture) ?? "";
+            }
+            if (r.Http)
+            {
+                CacheTypeK = selected.CacheTypeK ?? "";
+                CacheTypeV = selected.CacheTypeV ?? "";
+                if (selected.UseFit) GpuLayers = "";
+                if (r.NoMmap) { Mmap = false; Mlock = false; }
+                ContextSize = selected.CtxSize?.ToString() ?? "";
+                MmprojPath = selected.MmprojPath ?? "";
+            }
+        }
         Threads = r.Threads.ToString();
         if (r.GpuLayers is { } ngl)
             GpuLayers = ngl.ToString();
@@ -6021,6 +6101,12 @@ public class MainViewModel : INotifyPropertyChanged, IOnDemandProxyHost
             GpuLayers = ParseNullableInt(GpuLayers),
             CpuMoe = ParseNullableInt(CpuMoe),
             MoeCacheMib = ParseNullableInt(MoeCacheMib),
+            MoeCacheFit = MoeCacheFit,
+            MoeCacheCpuShare = ParseShare(MoeCacheCpuShare),
+            CacheDisk = CacheDisk,
+            CacheDiskMaxSize = ParseNullableInt(CacheDiskMaxSize),
+            CacheDiskMinTokens = ParseNullableInt(CacheDiskMinTokens),
+            CacheRam = ParseNullableInt(CacheRam),
             CpuFfn = ParseNullableInt(CpuFfn),
             Temperature = ParseNullableDouble(Temperature),
             MaxTokens = ParseNullableInt(MaxTokens),
@@ -6103,6 +6189,12 @@ private void LoadConfigToUI(ServerConfiguration config)
         GpuLayers = string.Empty;
         CpuMoe = string.Empty;
         MoeCacheMib = string.Empty;
+        MoeCacheFit = false;
+        MoeCacheCpuShare = string.Empty;
+        CacheDisk = string.Empty;
+        CacheDiskMaxSize = string.Empty;
+        CacheDiskMinTokens = string.Empty;
+        CacheRam = string.Empty;
         CpuFfn = string.Empty;
         Temperature = string.Empty;
         MaxTokens = string.Empty;
@@ -6169,6 +6261,12 @@ private void LoadConfigToUI(ServerConfiguration config)
         GpuLayers = config.GpuLayers?.ToString() ?? string.Empty;
         CpuMoe = config.CpuMoe?.ToString() ?? string.Empty;
         MoeCacheMib = config.MoeCacheMib?.ToString() ?? string.Empty;
+        MoeCacheFit = config.MoeCacheFit;
+        MoeCacheCpuShare = config.MoeCacheCpuShare?.ToString(CultureInfo.InvariantCulture) ?? "";
+        CacheDisk = config.CacheDisk ?? "";
+        CacheDiskMaxSize = config.CacheDiskMaxSize?.ToString(CultureInfo.InvariantCulture) ?? "";
+        CacheDiskMinTokens = config.CacheDiskMinTokens?.ToString(CultureInfo.InvariantCulture) ?? "";
+        CacheRam = config.CacheRam?.ToString(CultureInfo.InvariantCulture) ?? "";
         CpuFfn = config.CpuFfn?.ToString() ?? string.Empty;
         Temperature = config.Temperature?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
         MaxTokens = config.MaxTokens?.ToString() ?? string.Empty;
@@ -6274,6 +6372,12 @@ private void LoadConfigToUI(ServerConfiguration config)
         GpuLayers = string.Empty;
         CpuMoe = string.Empty;
         MoeCacheMib = string.Empty;
+        MoeCacheFit = false;
+        MoeCacheCpuShare = string.Empty;
+        CacheDisk = string.Empty;
+        CacheDiskMaxSize = string.Empty;
+        CacheDiskMinTokens = string.Empty;
+        CacheRam = string.Empty;
         CpuFfn = string.Empty;
         Temperature = string.Empty;
         MaxTokens = string.Empty;
@@ -6893,7 +6997,7 @@ public void RebuildCustomArgumentsFromToggles()
         {
             DismissServerStartError();
             var config = GetCurrentConfig();
-            if (!ValidateShardPaths(config)) return;
+            if (!ValidateForm(config)) return;
 
             if (!config.RunInDocker)
             {
@@ -7313,6 +7417,16 @@ public void RebuildCustomArgumentsFromToggles()
         return (flags, spec, cache);
     }
 
+    private bool ValidateForm(ServerConfiguration config)
+    {
+        if (CacheInputError(config) is string error)
+        {
+            Toasts.ShowError(error);
+            return false;
+        }
+        return ValidateShardPaths(config);
+    }
+
     private bool ValidateShardPaths(ServerConfiguration config)
     {
         if (!CommandLineBuilder.HasMissingShardPath(config)) return true;
@@ -7326,7 +7440,7 @@ public void RebuildCustomArgumentsFromToggles()
         if (_selectedInstance != null)
         {
             var config = GetCurrentConfig();
-            if (!ValidateShardPaths(config)) return;
+            if (!ValidateForm(config)) return;
             if (!config.RunInDocker && string.IsNullOrEmpty(config.ExecutablePath))
             {
                 var defaultPath = _downloadService.GetDefaultLlamaServerPath();
@@ -8361,6 +8475,12 @@ public void RebuildCustomArgumentsFromToggles()
         GpuLayers = string.Empty;
         CpuMoe = string.Empty;
         MoeCacheMib = string.Empty;
+        MoeCacheFit = false;
+        MoeCacheCpuShare = string.Empty;
+        CacheDisk = string.Empty;
+        CacheDiskMaxSize = string.Empty;
+        CacheDiskMinTokens = string.Empty;
+        CacheRam = string.Empty;
         CpuFfn = string.Empty;
         Temperature = string.Empty;
         MaxTokens = string.Empty;

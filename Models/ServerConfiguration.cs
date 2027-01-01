@@ -36,6 +36,19 @@ public class ServerConfiguration
     [JsonPropertyName("moeCacheMib")]
     public int? MoeCacheMib { get; set; }
 
+    [JsonPropertyName("moeCacheFit")]
+    public bool MoeCacheFit { get; set; }
+    [JsonPropertyName("moeCacheCpuShare")]
+    public double? MoeCacheCpuShare { get; set; }
+    [JsonPropertyName("cacheDisk")]
+    public string CacheDisk { get; set; } = "";
+    [JsonPropertyName("cacheDiskMaxSize")]
+    public int? CacheDiskMaxSize { get; set; }
+    [JsonPropertyName("cacheDiskMinTokens")]
+    public int? CacheDiskMinTokens { get; set; }
+    [JsonPropertyName("cacheRam")]
+    public int? CacheRam { get; set; }
+
     [JsonPropertyName("cpuFfn")]
     public int? CpuFfn { get; set; }
 
@@ -227,6 +240,12 @@ public class ServerConfiguration
             GpuLayers = GpuLayers,
             CpuMoe = CpuMoe,
             MoeCacheMib = MoeCacheMib,
+            MoeCacheFit = MoeCacheFit,
+            MoeCacheCpuShare = MoeCacheCpuShare,
+            CacheDisk = CacheDisk,
+            CacheDiskMaxSize = CacheDiskMaxSize,
+            CacheDiskMinTokens = CacheDiskMinTokens,
+            CacheRam = CacheRam,
             CpuFfn = CpuFfn,
             Temperature = Temperature,
             MaxTokens = MaxTokens,
@@ -321,6 +340,14 @@ public class ServerConfiguration
         ["-ncmoe"] = new("CpuMoe", ArgType.Int),
         ["--n-cpu-moe"] = new("CpuMoe", ArgType.Int),
         ["--moe-cache-mib"] = new("MoeCacheMib", ArgType.Int),
+        ["--moe-cache-fit"] = new("MoeCacheFit", ArgType.BoolSimple),
+        ["--moe-cache-cpu-share"] = new("MoeCacheCpuShare", ArgType.Double),
+        ["--cache-disk"] = new("CacheDisk", ArgType.String),
+        ["-cdisk"] = new("CacheDisk", ArgType.String),
+        ["--cache-disk-max-size"] = new("CacheDiskMaxSize", ArgType.Int),
+        ["--cache-disk-min-tokens"] = new("CacheDiskMinTokens", ArgType.Int),
+        ["--cache-ram"] = new("CacheRam", ArgType.Int),
+        ["-cram"] = new("CacheRam", ArgType.Int),
         ["-ncffn"] = new("CpuFfn", ArgType.Int),
         ["--n-cpu-ffn"] = new("CpuFfn", ArgType.Int),
         ["--temp"] = new("Temperature", ArgType.Double),

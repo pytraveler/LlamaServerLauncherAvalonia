@@ -1984,7 +1984,7 @@ Stop and continue?</value>
     <value>Warmup {0}/{1}: {2} tok/s</value>
   </data>
   <data name="OptProgComparison" xml:space="preserve">
-    <value>Running optimized vs default comparison…</value>
+    <value>Comparing both configurations...</value>
   </data>
   <data name="OptProgEstimatingCtx" xml:space="preserve">
     <value>Estimating max context…</value>
@@ -2885,5 +2885,115 @@ Download here anyway?</value>
   </data>
   <data name="ShardPathComma" xml:space="preserve">
     <value>No files added. Select paths without commas. The --shard option treats commas as file separators.</value>
+  </data>
+  <data name="MoeCacheFit" xml:space="preserve">
+    <value>Auto-fit MoE cache</value>
+  </data>
+  <data name="MoeCacheCpuShare" xml:space="preserve">
+    <value>CPU share of MoE misses (0-1)</value>
+  </data>
+  <data name="CacheDisk" xml:space="preserve">
+    <value>Disk prompt cache</value>
+  </data>
+  <data name="CacheDiskMaxSize" xml:space="preserve">
+    <value>Disk limit (MiB)</value>
+  </data>
+  <data name="CacheDiskMinTokens" xml:space="preserve">
+    <value>Minimum tokens</value>
+  </data>
+  <data name="CacheRam" xml:space="preserve">
+    <value>RAM cache (MiB)</value>
+  </data>
+  <data name="DiskHelp" xml:space="preserve">
+    <value>Choose an existing folder to enable persistence. Clear the path to disable. Cached prompts can contain private text. -1 means unlimited.</value>
+  </data>
+  <data name="DiskUsage" xml:space="preserve">
+    <value>{0} files, {1:F2} MiB</value>
+  </data>
+  <data name="DiskRefresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="DiskClear" xml:space="preserve">
+    <value>Clear cache</value>
+  </data>
+  <data name="DiskConfirm" xml:space="preserve">
+    <value>Delete {0} llama.cpp cache files in {1}? This affects all profiles sharing this folder.</value>
+  </data>
+  <data name="DiskMissing" xml:space="preserve">
+    <value>Choose an accessible, writable cache directory.</value>
+  </data>
+  <data name="DiskDisabled" xml:space="preserve">
+    <value>Disk cache needs RAM cache. Set a nonzero RAM limit.</value>
+  </data>
+  <data name="DiskLimits" xml:space="preserve">
+    <value>Check cache limits. Use positive MiB or -1, a nonnegative token threshold and a CPU share from 0 to 1.</value>
+  </data>
+  <data name="MoeFitHint" xml:space="preserve">
+    <value>Provisional VRAM estimate. At startup the server chooses unset MoE placement, cache, load mode, thread and batch values. Explicit values take priority.</value>
+  </data>
+  <data name="MemoryCompare" xml:space="preserve">
+    <value>Current plan -> running server ({0})
+VRAM (MiB)  {1} -> {2}    KV on GPU (MiB)  {3} -> {4}
+Context  {5} -> {6}    GPU layers  {7} -> {8}</value>
+  </data>
+  <data name="OptBalanced" xml:space="preserve">
+    <value>Balanced</value>
+  </data>
+  <data name="OptMaxCtx" xml:space="preserve">
+    <value>Max context</value>
+  </data>
+  <data name="OptMinVram" xml:space="preserve">
+    <value>Min VRAM</value>
+  </data>
+  <data name="OptNeedsHttp" xml:space="preserve">
+    <value>This goal requires the HTTP benchmark.</value>
+  </data>
+  <data name="OptUnsupportedMemory" xml:space="preserve">
+    <value>Check the model, cache limit and server support for the selected options.</value>
+  </data>
+  <data name="OptContextLimit" xml:space="preserve">
+    <value>Set the context ceiling to at least 512 tokens.</value>
+  </data>
+  <data name="OptTuneKv" xml:space="preserve">
+    <value>Tune K and V types (may affect quality)</value>
+  </data>
+  <data name="OptTuneFfn" xml:space="preserve">
+    <value>Compare CPU FFN placement</value>
+  </data>
+  <data name="OptTuneCache" xml:space="preserve">
+    <value>Tune MoE cache, CPU share and layers</value>
+  </data>
+  <data name="OptLimit" xml:space="preserve">
+    <value>Max MoE cache (MiB)</value>
+  </data>
+  <data name="OptSummaryProfile" xml:space="preserve">
+    <value>Profile -> selected</value>
+  </data>
+  <data name="OptSummaryDefault" xml:space="preserve">
+    <value>Defaults -> selected</value>
+  </data>
+  <data name="OptPromptRate" xml:space="preserve">
+    <value>Prompt</value>
+  </data>
+  <data name="OptGenRate" xml:space="preserve">
+    <value>Generation</value>
+  </data>
+  <data name="OptContextLabel" xml:space="preserve">
+    <value>Context</value>
+  </data>
+  <data name="OptMissingResult" xml:space="preserve">
+    <value>Comparison incomplete. Check the log.</value>
+  </data>
+  <data name="OptChanged" xml:space="preserve">
+    <value>Model or profile changed. Reopen the optimizer.</value>
+  </data>
+  <data name="OptGoalHint" xml:space="preserve">
+    <value>HTTP measures the context and GPU buffers reported by the server. For maximum context, enter the search ceiling in the context field.</value>
+  </data>
+  <data name="OptTuningWarning" xml:space="preserve">
+    <value>Custom arguments override optimized fields. Check your command before applying.</value>
+  </data>
+  <data name="OptNoSamples" xml:space="preserve">
+    <value>No valid measurements. Check the server log and search ranges.</value>
   </data>
 </root>

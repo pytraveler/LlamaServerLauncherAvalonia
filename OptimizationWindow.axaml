@@ -57,6 +57,9 @@
                                         <ComboBoxItem Content="{Binding Localized.OptMetricTg}"/>
                                         <ComboBoxItem Content="{Binding Localized.OptMetricPp}"/>
                                         <ComboBoxItem Content="{Binding Localized.OptMetricMean}"/>
+                                        <ComboBoxItem Content="{Binding Localized.OptBalanced}"/>
+                                        <ComboBoxItem Content="{Binding Localized.OptMaxCtx}"/>
+                                        <ComboBoxItem Content="{Binding Localized.OptMinVram}"/>
                                     </ComboBox>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Spacing="3">
@@ -82,6 +85,18 @@
                                 </StackPanel>
                             </Grid>
                             <CheckBox Content="{Binding Localized.OptUseHttpBenchmark}" IsChecked="{Binding UseHttpBenchmark}"/>
+                            <StackPanel Spacing="2" Margin="16,0,0,0" IsVisible="{Binding UseHttpBenchmark}">
+                                <TextBlock Text="{Binding Localized.OptGoalHint}" TextWrapping="Wrap" FontSize="11" Opacity="0.8"/>
+                                <CheckBox Content="{Binding Localized.OptTuneKv}" IsVisible="{Binding CanTuneKv}" IsChecked="{Binding TuneKv}"/>
+                                <CheckBox Content="{Binding Localized.OptTuneFfn}" IsVisible="{Binding CanTuneFfn}" IsChecked="{Binding TuneCpuFfn}"/>
+                                <StackPanel IsVisible="{Binding CanTuneCache}">
+                                    <CheckBox Content="{Binding Localized.OptTuneCache}" IsChecked="{Binding TuneMoeCache}"/>
+                                    <Grid ColumnDefinitions="*,110" ColumnSpacing="8" IsVisible="{Binding TuneMoeCache}">
+                                        <TextBlock Text="{Binding Localized.OptLimit}" VerticalAlignment="Center"/>
+                                        <TextBox Grid.Column="1" Text="{Binding MaxCacheMiB}"/>
+                                    </Grid>
+                                </StackPanel>
+                            </StackPanel>
                             <CheckBox Content="{Binding Localized.OptNoMmap}" IsChecked="{Binding NoMmap}"
                                       IsVisible="{Binding CanDisableMmap}" Margin="16,0,0,0"/>
                         </StackPanel>
@@ -216,7 +231,7 @@
                         <Grid Grid.Row="0" ColumnDefinitions="40,40,90,30,*" Background="{DynamicResource PanelBackgroundBrush}">
                             <TextBlock Grid.Column="0" Text="{Binding Localized.OptColStage}" FontWeight="Bold" Margin="4,3" FontSize="11"/>
                             <TextBlock Grid.Column="1" Text="#" FontWeight="Bold" Margin="4,3" FontSize="11"/>
-                            <TextBlock Grid.Column="2" Text="{Binding Localized.OptColTokensPerSec}" FontWeight="Bold" Margin="4,3" FontSize="11"/>
+                            <TextBlock Grid.Column="2" Text="{Binding ScoreUnit}" FontWeight="Bold" Margin="4,3" FontSize="11"/>
                             <TextBlock Grid.Column="3" Text="★" FontWeight="Bold" Margin="4,3" FontSize="11"/>
                             <TextBlock Grid.Column="4" Text="{Binding Localized.OptColCommand}" FontWeight="Bold" Margin="4,3" FontSize="11"/>
                         </Grid>
@@ -246,7 +261,9 @@
                 <Border Grid.Row="3" Margin="0,8,0,0" Padding="8" CornerRadius="4"
                         Background="{DynamicResource PanelBackgroundBrush}"
                         IsVisible="{Binding HasResult}">
-                    <StackPanel Spacing="4">
+                    <ScrollViewer MaxHeight="294" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="4" Margin="0,0,14,0">
+                        <TextBlock Text="{Binding ComparisonText}" TextWrapping="Wrap" FontSize="12"/>
                         <TextBlock Text="{Binding Localized.OptResult}" FontWeight="Bold"/>
                         <WrapPanel ItemSpacing="8">
                             <TextBlock Text="{Binding Localized.OptImprovement}" Opacity="0.7"/>
@@ -263,6 +280,7 @@
                         <Button Content="{Binding Localized.OptApplyToConfig}" Command="{Binding ApplyBestToConfigCommand}"
                                 HorizontalAlignment="Right" Margin="0,4,0,0"/>
                     </StackPanel>
+                    </ScrollViewer>
                 </Border>
             </Grid>
         </Grid>

@@ -96,6 +96,9 @@ Built with [Avalonia UI](https://avaloniaui.net/) and .NET 10.
 - MMProj path (`-mm`, `--mmproj`)
 - Cache type K (`-ctk`, `--cache-type-k`)
 - Cache type V (`-ctv`, `--cache-type-v`)
+- **MoE profiles**. Set `--moe-cache-fit` and `--moe-cache-cpu-share` on the Generation tab. With automatic placement the memory plan stays provisional. The launcher shows the selected settings when the server reports them.
+- **Disk prompt cache**. Choose a directory, RAM and disk limits and a minimum token count. Inspect usage and confirm removal of recognized cache files. The cache may contain private text.
+- **Startup diagnostics**. Compare the current memory plan with reported VRAM, GPU KV cache, context and offloaded layers. Missing data is marked with a question mark.
 - Parallel slots (`-np`, `--parallel`)
 - Context per slot (`--kv-unified-per-slot`)
 - Timeout (`-to`, `--timeout`)
@@ -182,6 +185,7 @@ The app automatically parses `llama-server --help` to detect which flags your bi
 - Can be disabled on the **Behavior** tab
 
 ### Benchmarks
+- **Optimizer**. Choose generation speed, prompt speed, balanced throughput, maximum context or minimum VRAM. The arithmetic mean is still available. HTTP trials can tune CPU FFN layers on dense models, MoE expert placement, cache size and CPU share on expert models, and K and V cache types. Results show separate prompt and generation rates with their spread. HTTP results also show the context and GPU buffers reported by the server. [Optimizer guide](Resources/Docs/optimization-guide.en.md)
 - **Run & save benchmark** — launch a profile in benchmark mode from the Start-server split-button flyout, with an editable llama-server argument line (with per-argument-group toggles)
 - Captures the server's `/metrics` endpoint (Prometheus) and tokens-per-second from the log; optionally drives a built-in standard HTTP workload against the live server
 - **Prompt run** — ask the model your own questions as part of a run: set a system prompt and a list of requests (separated by `---` lines), sent as a conversation or independently; the launcher starts the server, records the answers with per-request speeds and stops it, and the full transcript lands in `prompt-run.md` next to the report

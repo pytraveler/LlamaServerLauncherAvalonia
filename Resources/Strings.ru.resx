@@ -1984,7 +1984,7 @@
     <value>Прогрев {0}/{1}: {2} ток/с</value>
   </data>
   <data name="OptProgComparison" xml:space="preserve">
-    <value>Сравнение оптимизированного с базовым…</value>
+    <value>Сравнение двух конфигураций...</value>
   </data>
   <data name="OptProgEstimatingCtx" xml:space="preserve">
     <value>Оценка макс. контекста…</value>
@@ -2885,5 +2885,115 @@
   </data>
   <data name="ShardPathComma" xml:space="preserve">
     <value>Ничего не добавлено. Выберите пути без запятых. В --shard запятая разделяет имена файлов.</value>
+  </data>
+  <data name="MoeCacheFit" xml:space="preserve">
+    <value>Автоподбор кэша MoE</value>
+  </data>
+  <data name="MoeCacheCpuShare" xml:space="preserve">
+    <value>Доля промахов MoE на CPU (0-1)</value>
+  </data>
+  <data name="CacheDisk" xml:space="preserve">
+    <value>Дисковый кэш промптов</value>
+  </data>
+  <data name="CacheDiskMaxSize" xml:space="preserve">
+    <value>Лимит на диске (МиБ)</value>
+  </data>
+  <data name="CacheDiskMinTokens" xml:space="preserve">
+    <value>Минимум токенов</value>
+  </data>
+  <data name="CacheRam" xml:space="preserve">
+    <value>Кэш в ОЗУ (МиБ)</value>
+  </data>
+  <data name="DiskHelp" xml:space="preserve">
+    <value>Выберите существующую папку для сохранения промптов. Чтобы отключить, очистите путь. Кэш может содержать личные данные. -1 означает без ограничения.</value>
+  </data>
+  <data name="DiskUsage" xml:space="preserve">
+    <value>Файлов {0}, занято {1:F2} МиБ</value>
+  </data>
+  <data name="DiskRefresh" xml:space="preserve">
+    <value>Обновить</value>
+  </data>
+  <data name="DiskClear" xml:space="preserve">
+    <value>Очистить кэш</value>
+  </data>
+  <data name="DiskConfirm" xml:space="preserve">
+    <value>Удалить файлы кэша llama.cpp ({0}) из папки {1}? Это затронет все профили, которые используют эту папку.</value>
+  </data>
+  <data name="DiskMissing" xml:space="preserve">
+    <value>Выберите доступную для записи папку кэша.</value>
+  </data>
+  <data name="DiskDisabled" xml:space="preserve">
+    <value>Для дискового кэша нужен кэш в ОЗУ. Задайте ненулевой лимит ОЗУ.</value>
+  </data>
+  <data name="DiskLimits" xml:space="preserve">
+    <value>Проверьте лимиты кэша. Задайте положительное число МиБ или -1, порог от 0 токенов и долю CPU от 0 до 1.</value>
+  </data>
+  <data name="MoeFitHint" xml:space="preserve">
+    <value>Оценка VRAM предварительная. При запуске сервер подберёт размещение экспертов, кэш, режим загрузки, потоки и батчи. Введённые значения имеют приоритет.</value>
+  </data>
+  <data name="MemoryCompare" xml:space="preserve">
+    <value>Текущий план -> запущенный сервер ({0})
+VRAM (МиБ)  {1} -> {2}    KV на GPU (МиБ)  {3} -> {4}
+Контекст  {5} -> {6}    Слои GPU  {7} -> {8}</value>
+  </data>
+  <data name="OptBalanced" xml:space="preserve">
+    <value>Баланс</value>
+  </data>
+  <data name="OptMaxCtx" xml:space="preserve">
+    <value>Макс. контекст</value>
+  </data>
+  <data name="OptMinVram" xml:space="preserve">
+    <value>Мин. VRAM</value>
+  </data>
+  <data name="OptNeedsHttp" xml:space="preserve">
+    <value>Для этой цели нужен HTTP-бенчмарк.</value>
+  </data>
+  <data name="OptUnsupportedMemory" xml:space="preserve">
+    <value>Проверьте модель, лимит кэша и поддержку выбранных параметров сервером.</value>
+  </data>
+  <data name="OptContextLimit" xml:space="preserve">
+    <value>Задайте предел контекста от 512 токенов.</value>
+  </data>
+  <data name="OptTuneKv" xml:space="preserve">
+    <value>Подбор типов K и V (влияет на качество)</value>
+  </data>
+  <data name="OptTuneFfn" xml:space="preserve">
+    <value>Подбор слоёв FFN на CPU</value>
+  </data>
+  <data name="OptTuneCache" xml:space="preserve">
+    <value>Кэш MoE, доля и слои на CPU</value>
+  </data>
+  <data name="OptLimit" xml:space="preserve">
+    <value>Макс. кэш MoE (МиБ)</value>
+  </data>
+  <data name="OptSummaryProfile" xml:space="preserve">
+    <value>Профиль -> подбор</value>
+  </data>
+  <data name="OptSummaryDefault" xml:space="preserve">
+    <value>По умолчанию -> подбор</value>
+  </data>
+  <data name="OptPromptRate" xml:space="preserve">
+    <value>Промпт</value>
+  </data>
+  <data name="OptGenRate" xml:space="preserve">
+    <value>Генерация</value>
+  </data>
+  <data name="OptContextLabel" xml:space="preserve">
+    <value>Контекст</value>
+  </data>
+  <data name="OptMissingResult" xml:space="preserve">
+    <value>Сравнение не завершено. Проверьте лог.</value>
+  </data>
+  <data name="OptChanged" xml:space="preserve">
+    <value>Модель или профиль изменились. Откройте оптимизатор заново.</value>
+  </data>
+  <data name="OptGoalHint" xml:space="preserve">
+    <value>В HTTP-режиме учитываются контекст и буферы GPU по данным сервера. Для максимального контекста задайте верхнюю границу в поле размера контекста.</value>
+  </data>
+  <data name="OptTuningWarning" xml:space="preserve">
+    <value>Пользовательские аргументы перекрывают поля подбора. Проверьте команду перед применением.</value>
+  </data>
+  <data name="OptNoSamples" xml:space="preserve">
+    <value>Нет подходящих замеров. Проверьте лог сервера и диапазоны поиска.</value>
   </data>
 </root>

@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Net.Http;
+using System.Linq;
+using LlamaServerLauncher.Models;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -39,10 +40,13 @@ public sealed class ServerBenchmarkService : IConfigBenchmarker
 
     public string ServerExePath => _serverExePath;
 
-    public string Describe(BenchArgs args)
+    public string Describe(BenchArgs args) => Describe(args, true);
+    public string DescribeLaunch(BenchArgs args) => Describe(args, false);
+
+    private string Describe(BenchArgs args, bool benchmark)
     {
-        var argv = ServerArgvBuilder.Build(args, 0, _host, _noMmap, _supportedFlags);
-        return $"{_serverExePath} {string.Join(' ', argv)}";
+        var argv = ServerArgvBuilder.Build(args, 0, _host, _noMmap, _supportedFlags, benchmark);
+        return string.Join(' ', argv.Prepend(_serverExePath).Select(a => a.Contains(' ') ? CommandLineBuilder.QuoteValue(a) : a));
     }
 
     public async Task<BenchmarkResult> RunBenchAsync(BenchArgs args, int timeoutSeconds, CancellationToken ct)
@@ -67,8 +71,15 @@ public sealed class ServerBenchmarkService : IConfigBenchmarker
         var errTail = new RingBuffer(4000);
 
         using var process = new Process { StartInfo = psi };
-        process.OutputDataReceived += (_, e) => { if (e.Data != null) errTail.Append(e.Data); };
-        process.ErrorDataReceived += (_, e) => { if (e.Data != null) errTail.Append(e.Data); };
+        var memory = new ServerMemoryAccumulator();
+        void Capture(object _, DataReceivedEventArgs e)
+        {
+            if (e.Data == null) return;
+            memory.Add(e.Data);
+            lock (errTail) errTail.Append(e.Data);
+        }
+        process.OutputDataReceived += Capture;
+        process.ErrorDataReceived += Capture;
 
         _log?.Debug($"server-bench: {_serverExePath} {string.Join(' ', argv)}");
 
@@ -102,20 +113,23 @@ public sealed class ServerBenchmarkService : IConfigBenchmarker
             int nPredict = args.NGen > 0 ? args.NGen : 1;
 
             int reps = Math.Max(1, args.Repeat);
-            double tgSum = 0, ppSum = 0;
-            int counted = 0;
-            for (int i = 0; i < reps; i++)
+            var samples = new List<HttpBenchmarkResult>();
+            for (int i = reps > 1 ? -1 : 0; i < reps; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                var r = await _http.MeasureAsync(baseUrl, prompt, nPredict, timeoutSeconds, ct);
-                if (reps > 1 && i == 0)
-                    continue;
-                tgSum += r.TgTs;
-                ppSum += r.PpTs;
-                counted++;
+                var r = await _http.MeasureAsync(baseUrl, prompt, nPredict, timeoutSeconds, ct, ignoreEos: true);
+                if (i >= 0) samples.Add(r);
             }
-            if (counted == 0) counted = 1;
-            return new BenchmarkResult { TgTs = tgSum / counted, PpTs = ppSum / counted };
+            var report = memory.Snapshot();
+            double tg = samples.Average(r => r.TgTs), pp = samples.Average(r => r.PpTs);
+            return new BenchmarkResult
+            {
+                Memory = report,
+                GpuLayers = report.HasLayers ? report.OffloadedLayers : null,
+                TgTs = tg, PpTs = pp,
+                TgStddev = Math.Sqrt(samples.Average(r => Math.Pow(r.TgTs - tg, 2))),
+                PpStddev = Math.Sqrt(samples.Average(r => Math.Pow(r.PpTs - pp, 2))),
+            };
         }
         finally
         {
@@ -155,6 +169,6 @@ public sealed class ServerBenchmarkService : IConfigBenchmarker
             if (_sb.Length > _max)
                 _sb.Remove(0, _sb.Length - _max);
         }
-        public override string ToString() => _sb.ToString();
+        public override string ToString() { lock (this) return _sb.ToString(); }
     }
 }

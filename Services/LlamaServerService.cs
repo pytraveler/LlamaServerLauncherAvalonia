@@ -241,7 +241,6 @@ public class LlamaServerService : ILlamaServerService, IDisposable
             throw new InvalidOperationException("Model path, models directory, or Hugging Face repo/file must be specified");
         }
 
-        _isBusy = true;
         _currentConfig = config;
         _isStoppingIntentionally = false;
         _serverStateChangedRaised = false;
@@ -250,11 +249,11 @@ public class LlamaServerService : ILlamaServerService, IDisposable
         IsSingleModelMode = !string.IsNullOrEmpty(config.ModelPath) || !string.IsNullOrEmpty(config.HfRepo) || !string.IsNullOrEmpty(config.HfFile);
 
         var launchConfig = config;
-        if (config.MoeCacheMib is not null && !string.IsNullOrEmpty(config.ModelPath))
+        if (CommandLineBuilder.HasMoeCacheSettings(config) && !string.IsNullOrEmpty(config.ModelPath))
         {
             launchConfig = CommandLineBuilder.ForModel(config, GgufMetadataService.TryRead(config.ModelPath));
             if (!ReferenceEquals(launchConfig, config))
-                _logService.Warning($"'{Path.GetFileName(config.ModelPath)}' has no MoE experts, so --moe-cache-mib {config.MoeCacheMib} is left out: llama-server refuses to start with it.");
+                _logService.Warning($"'{Path.GetFileName(config.ModelPath)}' has no MoE experts, omitting MoE cache settings.");
         }
 
         var startInfo = new ProcessStartInfo
@@ -269,6 +268,11 @@ public class LlamaServerService : ILlamaServerService, IDisposable
             StandardErrorEncoding = Encoding.UTF8
         };
 
+        var effective = ServerConfigurationExtensions.ParseFromCommandLine(startInfo.Arguments);
+        if (effective != null && PromptCache.Validate(effective, probe: true) is string error)
+            throw new InvalidOperationException(Resources.LocalizedStrings.GetString(error));
+
+        _isBusy = true;
         _logService.Info($"Starting server: {resolvedExecutable} {startInfo.Arguments}");
 
         try
@@ -334,6 +338,10 @@ public class LlamaServerService : ILlamaServerService, IDisposable
             throw new InvalidOperationException("Model path, models directory, or Hugging Face repo/file must be specified");
         }
 
+        if (PromptCache.Validate(config, probe: true) is string error)
+            throw new InvalidOperationException(Resources.LocalizedStrings.GetString(error));
+        if (CommandLineBuilder.HasMoeCacheSettings(config) && !string.IsNullOrEmpty(config.ModelPath))
+            config = CommandLineBuilder.ForModel(config, GgufMetadataService.TryRead(config.ModelPath));
         _isBusy = true;
         _dockerService = dockerService;
         _currentConfig = config;

@@ -3,6 +3,7 @@ using System;
 var harness = new Harness();
 CommandLineTests.Run(harness);
 OptimizationTests.Run(harness);
+MemoryTuningTests.Run(harness);
 ProxyProtocolTests.Run(harness);
 GgufMetadataTests.Run(harness);
 InferenceStatsParserTests.Run(harness);

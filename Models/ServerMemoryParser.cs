@@ -45,6 +45,7 @@ public sealed record ServerMemoryReport
     public bool ProjectorOnHost { get; init; }
     public int OffloadedLayers { get; init; }
     public int TotalLayers { get; init; }
+    public string? MoeSettings { get; init; }
     public int ContextSize { get; init; }
     public ServerMemorySource Source { get; init; }
 
@@ -237,11 +238,19 @@ public sealed class ServerMemoryAccumulator
     private long _hostWeights, _hostCache, _hostCompute;
     private int _offloadedLayers, _totalLayers;
     private int _context;
+    private string? _moeSettings;
     private long _projector;
     private bool _projectorOnHost;
 
     public bool Add(string? line)
     {
+        const string marker = "common_moe_cache_fit: same as: ";
+        if (line != null && line.IndexOf(marker, StringComparison.Ordinal) is int index && index >= 0)
+        {
+            lock (_lock) _moeSettings = line[(index + marker.Length)..].Trim();
+            return true;
+        }
+
         if (ServerMemoryParser.TryParseContext(line) is int context)
         {
             lock (_lock) _context = context;
@@ -321,6 +330,7 @@ public sealed class ServerMemoryAccumulator
             ClearMeasurements();
             _offloadedLayers = _totalLayers = 0;
             _context = 0;
+            _moeSettings = null;
             _projector = 0;
             _projectorOnHost = false;
         }
@@ -370,6 +380,7 @@ public sealed class ServerMemoryAccumulator
             OffloadedLayers = _offloadedLayers,
             TotalLayers = _totalLayers,
             ContextSize = _context,
+            MoeSettings = _moeSettings,
             ProjectorBytes = _projector,
             ProjectorOnHost = _projectorOnHost,
             Source = ServerMemorySource.Breakdown,
@@ -393,6 +404,7 @@ public sealed class ServerMemoryAccumulator
             OffloadedLayers = _offloadedLayers,
             TotalLayers = _totalLayers,
             ContextSize = _context,
+            MoeSettings = _moeSettings,
             ProjectorBytes = _projector,
             ProjectorOnHost = _projectorOnHost,
             Source = any ? ServerMemorySource.Buffers : ServerMemorySource.None,

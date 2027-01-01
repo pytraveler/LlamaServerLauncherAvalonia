@@ -8,6 +8,13 @@ release workflow refuses a tag whose version disagrees with
 screenshots and other per-release extras live in `.github/release-notes/`.
 Nothing is written by hand at tag time.
 
+## v1.10.0 - 2027-01-01
+
+- **Optimizer**. Choose generation speed, prompt speed, balanced throughput, maximum context or minimum VRAM. The arithmetic mean is still available. HTTP trials can tune CPU FFN layers on dense models, MoE expert placement, cache size and CPU share on expert models, and K and V cache types. Results show separate prompt and generation rates with their spread. HTTP results also show the context and GPU buffers reported by the server.
+- **MoE profiles**. Set `--moe-cache-fit` and `--moe-cache-cpu-share` on the Generation tab. With automatic placement the memory plan stays provisional. The launcher shows the selected settings when the server reports them.
+- **Disk prompt cache**. Choose a directory, RAM and disk limits and a minimum token count. Inspect usage and confirm removal of recognized cache files. The cache may contain private text.
+- **Startup diagnostics**. Compare the current memory plan with reported VRAM, GPU KV cache, context and offloaded layers. Missing data is marked with a question mark.
+
 ## v1.9.12 - 2026-12-22
 
 - Drag the divider in the optimizer to resize the settings panel. The window remembers its width and keeps the scrollbar clear of the fields. Search ranges and additional options now have collapsible sections.

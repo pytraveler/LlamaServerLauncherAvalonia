@@ -9,6 +9,16 @@ public sealed record BenchArgs
     public int? UBatchSize { get; init; }
     public int? GpuLayers { get; init; }
 
+    public int? CpuFfn { get; init; }
+    public int? MoeCacheMib { get; init; }
+    public double? MoeCacheCpuShare { get; init; }
+    public bool MoeCacheFit { get; init; }
+    public string? LoadMode { get; init; }
+    public int? ContextPerSlot { get; init; }
+    public bool? MmprojOffload { get; init; }
+    public int? ParallelSlots { get; init; }
+    public string[] Shards { get; init; } = [];
+
     public int? NCpuMoe { get; init; }
 
     public bool? FlashAttn { get; init; }

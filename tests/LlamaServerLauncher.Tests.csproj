@@ -37,6 +37,7 @@
     <Compile Include="..\Services\Optimization\ServerArgvBuilder.cs" />
     <Compile Include="..\Services\GgufMetadataService.cs" />
     <Compile Include="..\Services\VramEstimator.cs" />
+    <Compile Include="..\Services\PromptCache.cs" />
     <Compile Include="..\Services\VramPlan.cs" />
     <Compile Include="..\Services\VramComparison.cs" />
     <Compile Include="..\Models\Benchmarking\BenchmarkMetrics.cs" />
@@ -69,6 +70,7 @@
     <Compile Include="..\Models\LlamaArgumentRegistry.cs" />
     <Compile Include="LocalizedStringsStub.cs" />
     <Compile Include="CommandLineTests.cs" />
+    <Compile Include="MemoryTuningTests.cs" />
     <Compile Include="OptimizationTests.cs" />
     <Compile Include="ProxyProtocolTests.cs" />
     <Compile Include="GgufMetadataTests.cs" />

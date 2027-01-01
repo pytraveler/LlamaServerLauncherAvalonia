@@ -195,6 +195,12 @@ public static class CommandLineBuilder
         AddIfNotOverridden(args, "-ngl", config.GpuLayers?.ToString());
         AddIfNotOverridden(args, "--n-cpu-moe", config.CpuMoe?.ToString());
         AddIfNotOverridden(args, "--moe-cache-mib", config.MoeCacheMib?.ToString());
+        AddBoolFlag(args, "--moe-cache-fit", config.MoeCacheFit);
+        AddIfNotOverridden(args, "--moe-cache-cpu-share", config.MoeCacheCpuShare?.ToString(CultureInfo.InvariantCulture));
+        AddIfNotOverridden(args, "--cache-disk", string.IsNullOrWhiteSpace(config.CacheDisk) ? null : QuoteValue(EscapePath(config.CacheDisk)));
+        AddIfNotOverridden(args, "--cache-disk-max-size", config.CacheDiskMaxSize?.ToString(CultureInfo.InvariantCulture));
+        AddIfNotOverridden(args, "--cache-disk-min-tokens", config.CacheDiskMinTokens?.ToString(CultureInfo.InvariantCulture));
+        AddIfNotOverridden(args, "--cache-ram", config.CacheRam?.ToString(CultureInfo.InvariantCulture));
         AddIfNotOverridden(args, "--n-cpu-ffn", config.CpuFfn?.ToString());
         AddIfNotOverridden(args, "--temp", config.Temperature?.ToString(CultureInfo.InvariantCulture));
         AddIfNotOverridden(args, "-n", config.MaxTokens?.ToString());
@@ -446,11 +452,19 @@ public static class CommandLineBuilder
         model != null && !string.IsNullOrEmpty(model.Architecture) && !model.IsProjector
         && model.ExpertCount is not > 0;
 
+    internal static bool HasMoeCacheSettings(ServerConfiguration config) =>
+        config.MoeCacheFit || config.MoeCacheCpuShare != null || config.MoeCacheMib != null
+        || ActiveCustomArguments(config).Keys.Any(k => k is "--moe-cache-mib" or "--moe-cache-fit" or "--moe-cache-cpu-share");
+
     public static ServerConfiguration ForModel(ServerConfiguration config, GgufModelInfo? model)
     {
-        if (config.MoeCacheMib is null || !LacksExperts(model)) return config;
+        if (!LacksExperts(model) || !HasMoeCacheSettings(config)) return config;
         var copy = config.Clone();
+        foreach (var flag in new[] { "--moe-cache-mib", "--moe-cache-fit", "--moe-cache-cpu-share" })
+            copy.CustomArgumentToggleStates[flag] = false;
         copy.MoeCacheMib = null;
+        copy.MoeCacheFit = false;
+        copy.MoeCacheCpuShare = null;
         return copy;
     }
 
@@ -627,6 +641,7 @@ public static class CommandLineBuilder
     {
         "ModelPath",
         "ModelsDir",
+        "CacheDisk",
         "MmprojPath",
         "ExecutablePath",
         "SpecDraftModel",
@@ -815,6 +830,13 @@ public static class CommandLineBuilder
             var dir = MountDirectory(config.SpecDraftModel);
             if (!string.IsNullOrEmpty(dir) && mountMap.TryGetValue(dir, out var mp))
                 rewritten.SpecDraftModel = mp + "/" + CommandLineParser.FileName(config.SpecDraftModel);
+        }
+
+        if (!string.IsNullOrWhiteSpace(config.CacheDisk) && Path.IsPathFullyQualified(config.CacheDisk)
+            && !ActiveCustomArguments(config).Keys.Any(k => k is "--cache-disk" or "-cdisk"))
+        {
+            volumes.Add($"{config.CacheDisk}:/prompt-cache");
+            rewritten.CacheDisk = "/prompt-cache";
         }
 
         if (!string.IsNullOrEmpty(rewritten.McpConfigPath))

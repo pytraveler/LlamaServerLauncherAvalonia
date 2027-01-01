@@ -15,7 +15,8 @@ public sealed class TrialResult : INotifyPropertyChanged
     public string Command { get; init; } = "";
 
     public string StageLabel => $"{Stage}";
-    public string ValueText => Value.ToString("F2", CultureInfo.InvariantCulture);
+    public bool DisplayMiB { get; init; }
+    public string ValueText => (DisplayMiB && Value > 0 ? 1 / Value - 1 : Value).ToString("F2", CultureInfo.InvariantCulture);
 
     private bool _isBest;
     public bool IsBest

@@ -42,6 +42,12 @@ public class AppSettings
     public string GpuLayers { get; set; } = "";
     public string CpuMoe { get; set; } = "";
     public string MoeCacheMib { get; set; } = "";
+    public bool MoeCacheFit { get; set; }
+    public string MoeCacheCpuShare { get; set; } = "";
+    public string CacheDisk { get; set; } = "";
+    public string CacheDiskMaxSize { get; set; } = "";
+    public string CacheDiskMinTokens { get; set; } = "";
+    public string CacheRam { get; set; } = "";
     public string CpuFfn { get; set; } = "";
     public string Temperature { get; set; } = "";
     public string MaxTokens { get; set; } = "";

@@ -65,7 +65,7 @@ public sealed class HttpBenchmarkService
         int nPredict,
         int timeoutSeconds,
         CancellationToken ct,
-        string? apiKey = null)
+        string? apiKey = null, bool ignoreEos = false)
     {
         var url = baseUrl.TrimEnd('/') + "/completion";
         var payload = new
@@ -74,6 +74,7 @@ public sealed class HttpBenchmarkService
             n_predict = nPredict,
             stream = false,
             cache_prompt = false,
+            ignore_eos = ignoreEos,
             temperature = 0.0,
         };
         var json = JsonSerializer.Serialize(payload);

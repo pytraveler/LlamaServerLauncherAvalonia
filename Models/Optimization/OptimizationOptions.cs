@@ -46,6 +46,15 @@ public sealed class OptimizationOptions
 
     public bool UseHttpBenchmark { get; init; }
 
+    public ServerConfiguration? Profile { get; init; }
+    internal int BlockCount { get; set; }
+    internal int ContextCeiling { get; set; }
+    internal string[] KvChoices { get; set; } = [];
+    public bool TuneCpuFfn { get; init; }
+    public bool TuneMoeCache { get; init; }
+    public int MaxCacheMiB { get; init; } = 4096;
+    public bool TuneKv { get; init; }
+
     public bool TuneNCpuMoe { get; init; }
 
     public bool NoMmap { get; init; }
